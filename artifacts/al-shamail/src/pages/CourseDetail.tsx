@@ -1,10 +1,10 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import { useRoute, Link, useLocation } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Play, PlusCircle, CheckCircle2, Clock, ArrowLeft, Users,
   BookOpen, Trash2, Sparkles, FileText, Video, Image as ImageIcon,
-  X, GripVertical, ChevronRight, AlignLeft,
+  X, GripVertical, ChevronLeft, ChevronRight, AlignLeft, Upload, ZoomIn, ZoomOut,
 } from "lucide-react";
 import {
   useGetCourse, useGetCurrentUser, useCreateLesson, useDeleteLesson,
@@ -20,6 +20,239 @@ const EMOJI_PRESETS = ["🌙","📖","☪️","✏️","📜","🎓","🕌","�
 const COVER_COLORS = [
   "#1B2B5E","#C9A84C","#166534","#be185d","#4338ca","#0f766e","#b45309","#334155",
 ];
+
+/* ── PDF Slide Player ── */
+function PdfSlidePlayer({ pdfUrl, title }: { pdfUrl: string; title?: string }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [pdfDoc, setPdfDoc] = useState<any>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(0);
+  const [scale, setScale] = useState(1.0);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const renderTaskRef = useRef<any>(null);
+
+  useEffect(() => {
+    if (!pdfUrl) return;
+    const scriptId = "pdfjs-script";
+
+    const loadPdf = async () => {
+      try {
+        setIsLoading(true);
+        setError(null);
+
+        if (!document.getElementById(scriptId)) {
+          await new Promise<void>((res, rej) => {
+            const s = document.createElement("script");
+            s.id = scriptId;
+            s.src = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
+            s.onload = () => res();
+            s.onerror = () => rej(new Error("Failed to load PDF.js"));
+            document.head.appendChild(s);
+          });
+        }
+
+        const pdfjsLib = (window as any).pdfjsLib;
+        if (!pdfjsLib) throw new Error("PDF.js not available");
+
+        pdfjsLib.GlobalWorkerOptions.workerSrc =
+          "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+        const loadingTask = pdfjsLib.getDocument(pdfUrl);
+        const pdf = await loadingTask.promise;
+        setPdfDoc(pdf);
+        setTotalPages(pdf.numPages);
+        setCurrentPage(1);
+        setIsLoading(false);
+      } catch (err: any) {
+        setError(err?.message ?? "Failed to load PDF");
+        setIsLoading(false);
+      }
+    };
+
+    loadPdf();
+  }, [pdfUrl]);
+
+  const renderPage = useCallback(async (pageNum: number, doc: any, scl: number) => {
+    if (!doc || !canvasRef.current) return;
+
+    if (renderTaskRef.current) {
+      renderTaskRef.current.cancel();
+      renderTaskRef.current = null;
+    }
+
+    try {
+      const page = await doc.getPage(pageNum);
+      const viewport = page.getViewport({ scale: scl });
+      const canvas = canvasRef.current;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+
+      canvas.width = viewport.width;
+      canvas.height = viewport.height;
+
+      const renderTask = page.render({ canvasContext: ctx, viewport });
+      renderTaskRef.current = renderTask;
+      await renderTask.promise;
+      renderTaskRef.current = null;
+    } catch (err: any) {
+      if (err?.name !== "RenderingCancelledException") {
+        console.error("Render error:", err);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (pdfDoc) renderPage(currentPage, pdfDoc, scale);
+  }, [pdfDoc, currentPage, scale, renderPage]);
+
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === "ArrowRight") {
+        setCurrentPage((p) => Math.min(p + 1, totalPages));
+      } else if (e.key === "ArrowLeft") {
+        setCurrentPage((p) => Math.max(p - 1, 1));
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [totalPages]);
+
+  const goTo = (page: number) => setCurrentPage(Math.max(1, Math.min(page, totalPages)));
+
+  return (
+    <div style={{
+      background: "#18202e",
+      borderRadius: 18,
+      overflow: "hidden",
+      boxShadow: "0 8px 40px rgba(0,0,0,.35)",
+      display: "flex",
+      flexDirection: "column",
+      userSelect: "none",
+    }}>
+      <div style={{
+        display: "flex", alignItems: "center", justifyContent: "space-between",
+        padding: "12px 18px",
+        background: "#111827",
+        borderBottom: "1px solid rgba(255,255,255,.07)",
+        gap: 12,
+      }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <FileText size={15} color={B.gold}/>
+          <span style={{ fontSize: 13, fontWeight: 700, color: "#fff", opacity: .85 }}>
+            {title ?? "PDF Lesson"}
+          </span>
+        </div>
+
+        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          {totalPages > 0 && (
+            <span style={{ fontSize: 12, fontWeight: 600, color: "rgba(255,255,255,.5)", fontVariantNumeric: "tabular-nums" }}>
+              {currentPage} / {totalPages}
+            </span>
+          )}
+          <button onClick={() => setScale((s) => Math.max(.6, s - .2))} style={iconBtnStyle} title="Zoom out"><ZoomOut size={14}/></button>
+          <button onClick={() => setScale((s) => Math.min(3, s + .2))} style={iconBtnStyle} title="Zoom in"><ZoomIn size={14}/></button>
+        </div>
+      </div>
+
+      <div style={{
+        flex: 1, overflowY: "auto", overflowX: "auto",
+        background: "#1e2535",
+        display: "flex", alignItems: "flex-start", justifyContent: "center",
+        padding: "28px 20px",
+        minHeight: 420,
+      }}>
+        {isLoading && (
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 16, margin: "auto", paddingTop: 60 }}>
+            <div style={{ width: 36, height: 36, border: `3px solid ${B.gold}44`, borderTop: `3px solid ${B.gold}`, borderRadius: "50%", animation: "spin 1s linear infinite" }}/>
+            <span style={{ color: "rgba(255,255,255,.45)", fontSize: 13 }}>Loading PDF…</span>
+          </div>
+        )}
+        {error && (
+          <div style={{ color: "#f87171", fontSize: 14, textAlign: "center", margin: "auto", paddingTop: 60 }}>
+            <div style={{ fontSize: 32, marginBottom: 10 }}>⚠️</div>
+            {error}
+          </div>
+        )}
+        {!isLoading && !error && (
+          <canvas ref={canvasRef} style={{
+            boxShadow: "0 4px 32px rgba(0,0,0,.5)",
+            borderRadius: 6,
+            maxWidth: "100%",
+            display: "block",
+          }}/>
+        )}
+      </div>
+
+      {totalPages > 0 && (
+        <div style={{
+          display: "flex", alignItems: "center", justifyContent: "center",
+          gap: 10, padding: "14px 20px",
+          background: "#111827",
+          borderTop: "1px solid rgba(255,255,255,.07)",
+        }}>
+          <button onClick={() => goTo(1)} disabled={currentPage === 1} style={navBtnStyle(currentPage === 1)} title="First page">«</button>
+          <button onClick={() => goTo(currentPage - 1)} disabled={currentPage === 1} style={{ ...navBtnStyle(currentPage === 1), display: "flex", alignItems: "center", gap: 4 }} title="Previous (← key)"><ChevronLeft size={15}/> Prev</button>
+          <div style={{ display: "flex", gap: 5, maxWidth: 280, overflowX: "auto" }}>
+            {Array.from({ length: totalPages }, (_, i) => i + 1)
+              .filter((p) => p === 1 || p === totalPages || Math.abs(p - currentPage) <= 2)
+              .reduce<(number | "…")[]>((acc, p, idx, arr) => {
+                if (idx > 0 && typeof arr[idx - 1] === "number" && (p as number) - (arr[idx - 1] as number) > 1) acc.push("…");
+                acc.push(p);
+                return acc;
+              }, [])
+              .map((p, i) =>
+                p === "…" ? (
+                  <span key={`ellipsis-${i}`} style={{ color: "rgba(255,255,255,.3)", fontSize: 12, padding: "0 4px", alignSelf: "center" }}>…</span>
+                ) : (
+                  <button key={p} onClick={() => goTo(p as number)} style={{
+                    width: 30, height: 30, borderRadius: 8,
+                    border: currentPage === p ? `2px solid ${B.gold}` : "1.5px solid rgba(255,255,255,.12)",
+                    background: currentPage === p ? `${B.gold}22` : "transparent",
+                    color: currentPage === p ? B.gold : "rgba(255,255,255,.45)",
+                    fontSize: 12, fontWeight: 700, cursor: "pointer",
+                    flexShrink: 0,
+                  }}>
+                    {p}
+                  </button>
+                )
+              )}
+          </div>
+          <button onClick={() => goTo(currentPage + 1)} disabled={currentPage === totalPages} style={{ ...navBtnStyle(currentPage === totalPages), display: "flex", alignItems: "center", gap: 4 }} title="Next (→ key)">Next <ChevronRight size={15}/></button>
+          <button onClick={() => goTo(totalPages)} disabled={currentPage === totalPages} style={navBtnStyle(currentPage === totalPages)} title="Last page">»</button>
+        </div>
+      )}
+
+      <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
+    </div>
+  );
+}
+
+const iconBtnStyle: React.CSSProperties = {
+  background: "rgba(255,255,255,.07)",
+  border: "1px solid rgba(255,255,255,.1)",
+  borderRadius: 8,
+  color: "rgba(255,255,255,.6)",
+  cursor: "pointer",
+  padding: "5px 8px",
+  display: "flex",
+  alignItems: "center",
+  transition: "background .15s",
+};
+
+const navBtnStyle = (disabled: boolean): React.CSSProperties => ({
+  background: disabled ? "rgba(255,255,255,.03)" : "rgba(255,255,255,.07)",
+  border: `1px solid rgba(255,255,255,${disabled ? ".05" : ".12"})`,
+  borderRadius: 9,
+  color: disabled ? "rgba(255,255,255,.2)" : "rgba(255,255,255,.7)",
+  cursor: disabled ? "not-allowed" : "pointer",
+  padding: "7px 12px",
+  fontSize: 12,
+  fontWeight: 700,
+  display: "flex",
+  alignItems: "center",
+  gap: 4,
+});
 
 /* ── Reading lesson rendered as a pretty card ── */
 function ReadingCard({ content }: { content: string }) {
@@ -93,7 +326,10 @@ function AddLessonPanel({
   });
   const [videoFileName, setVideoFileName] = useState("");
   const [videoObjectUrl, setVideoObjectUrl] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [pdfFileName, setPdfFileName] = useState("");
+  const [pdfObjectUrl, setPdfObjectUrl] = useState<string | null>(null);
+  const videoFileRef = useRef<HTMLInputElement>(null);
+  const pdfFileRef = useRef<HTMLInputElement>(null);
   const set = (k: string, v: string) => setForm((f) => ({ ...f, [k]: v }));
 
   const importVideoFile = (file?: File) => {
@@ -102,14 +338,33 @@ function AddLessonPanel({
       window.alert("Please select a video file.");
       return;
     }
-    if (videoObjectUrl) {
-      URL.revokeObjectURL(videoObjectUrl);
-    }
-    const nextUrl = URL.createObjectURL(file);
-    setVideoObjectUrl(nextUrl);
+    if (videoObjectUrl) URL.revokeObjectURL(videoObjectUrl);
+    const url = URL.createObjectURL(file);
+    setVideoObjectUrl(url);
     setVideoFileName(file.name);
-    set("videoUrl", nextUrl);
+    set("videoUrl", url);
   };
+
+  const importDocFile = (file?: File) => {
+    if (!file) return;
+    const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+    if (!isPdf) {
+      window.alert("Please select a PDF file.");
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result ?? "");
+      setPdfObjectUrl(dataUrl);
+      setPdfFileName(file.name);
+      set("content", `__pdf__:${dataUrl}`);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const canSave = form.title.trim() !== "" &&
+    (form.kind === "video" ? !!form.videoUrl : !!pdfObjectUrl);
 
   return (
     <div style={{ background: `${B.gold}0A`, border: `1.5px dashed ${B.gold}88`, borderRadius: 16, padding: 20, marginBottom: 14 }}>
@@ -120,7 +375,6 @@ function AddLessonPanel({
         <button onClick={onCancel} style={{ background: "none", border: "none", cursor: "pointer", color: B.muted }}><X size={16}/></button>
       </div>
 
-      {/* Kind toggle */}
       <div style={{ display: "flex", gap: 6, marginBottom: 14 }}>
         {(["video","reading"] as LessonKind[]).map((k) => (
           <button key={k} type="button" onClick={() => set("kind", k)} style={{
@@ -130,83 +384,90 @@ function AddLessonPanel({
             background: form.kind === k ? `${B.gold}18` : B.white,
             color: form.kind === k ? B.gold : B.muted, fontFamily: "inherit",
           }}>
-            {k === "video" ? <Video size={13}/> : <AlignLeft size={13}/>}
-            {k === "video" ? "Video" : "Reading"}
+            {k === "video" ? <Video size={13}/> : <FileText size={13}/>}
+            {k === "video" ? "Video" : "Reading (PDF)"}
           </button>
         ))}
       </div>
 
       <div style={{ display: "grid", gap: 10 }}>
         <input placeholder="Lesson title *" value={form.title} onChange={(e) => set("title", e.target.value)} style={inputStyle}/>
-        <textarea placeholder="Short description" value={form.description} onChange={(e) => set("description", e.target.value)} style={{ ...inputStyle, minHeight: 56, resize: "vertical" }}/>
+        <textarea placeholder="Lesson description" value={form.description} onChange={(e) => set("description", e.target.value)} style={{ ...inputStyle, minHeight: 60, resize: "vertical" }}/>
 
         {form.kind === "video" ? (
-          <div style={{ display: "grid", gap: 8 }}>
+          <>
             <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 10, alignItems: "center" }}>
               <input placeholder="Video URL (YouTube or .mp4)" value={form.videoUrl} onChange={(e) => set("videoUrl", e.target.value)} style={inputStyle}/>
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                style={{
-                  border: `1.5px solid ${B.light}`,
-                  borderRadius: 10,
-                  padding: "10px 14px",
-                  background: B.white,
-                  color: B.navy,
-                  cursor: "pointer",
-                  fontWeight: 700,
-                  fontSize: 13,
-                }}
-              >
+              <button type="button" onClick={() => videoFileRef.current?.click()} style={{
+                border: `1.5px solid ${B.light}`, borderRadius: 10, padding: "10px 14px",
+                background: B.white, color: B.navy, cursor: "pointer", fontWeight: 700, fontSize: 13,
+              }}>
                 Import
               </button>
             </div>
-            {videoFileName ? (
+            {videoFileName && (
               <div style={{ fontSize: 12, color: B.muted }}>
-                Imported from PC: <strong style={{ color: B.navy }}>{videoFileName}</strong>
+                Imported: <strong style={{ color: B.navy }}>{videoFileName}</strong>
               </div>
-            ) : null}
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="video/*"
-              style={{ display: "none" }}
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                importVideoFile(file);
-                if (e.target) {
-                  e.target.value = "";
-                }
-              }}
-            />
-          </div>
+            )}
+            <input ref={videoFileRef} type="file" accept="video/*" style={{ display: "none" }}
+              onChange={(e) => { importVideoFile(e.target.files?.[0]); if (e.target) e.target.value = ""; }}/>
+          </>
         ) : (
-          <div>
-            <div style={{ fontSize: 11, color: B.muted, marginBottom: 6 }}>
-              Supports Markdown: <code># Heading</code>, <code>**bold**</code>, <code>{'> quote'}</code>, <code>- list</code>
-            </div>
-            <textarea
-              placeholder={"# Introduction\n\nWrite your lesson content here. Use **bold** for emphasis.\n\n> Quotes look great for hadith or key points.\n\n- Bullet points\n- Like this"}
-              value={form.content} onChange={(e) => set("content", e.target.value)}
-              style={{ ...inputStyle, minHeight: 220, resize: "vertical", fontFamily: "ui-monospace,monospace", fontSize: 12, lineHeight: 1.6 }}
-            />
-          </div>
+          <>
+            <input ref={pdfFileRef} type="file" accept="application/pdf" style={{ display: "none" }}
+              onChange={(e) => { importDocFile(e.target.files?.[0]); if (e.target) e.target.value = ""; }}/>
+
+            {!pdfObjectUrl ? (
+              <button
+                type="button"
+                onClick={() => pdfFileRef.current?.click()}
+                style={{
+                  width: "100%", padding: "28px 20px", borderRadius: 14,
+                  border: `2px dashed ${B.gold}66`, background: `${B.gold}08`,
+                  cursor: "pointer", display: "flex", flexDirection: "column",
+                  alignItems: "center", gap: 10, color: B.muted,
+                }}
+              >
+                <Upload size={28} color={B.gold}/>
+                <div>
+                  <div style={{ fontWeight: 700, color: B.navy, fontSize: 14, marginBottom: 3 }}>Import PDF</div>
+                  <div style={{ fontSize: 12 }}>Click to browse — PDF files</div>
+                </div>
+              </button>
+            ) : (
+              <div style={{
+                display: "flex", alignItems: "center", justifyContent: "space-between",
+                padding: "12px 16px", borderRadius: 12,
+                border: `1.5px solid ${B.success}44`, background: `${B.success}08`,
+              }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <FileText size={18} color={B.success}/>
+                  <div>
+                    <div style={{ fontWeight: 700, color: B.navy, fontSize: 13 }}>{pdfFileName}</div>
+                    <div style={{ fontSize: 11, color: B.muted }}>PDF ready to upload</div>
+                  </div>
+                </div>
+                <button type="button" onClick={() => { setPdfObjectUrl(null); setPdfFileName(""); set("content", ""); }}
+                  style={{ background: "none", border: "none", cursor: "pointer", color: B.muted }}>
+                  <X size={15}/>
+                </button>
+              </div>
+            )}
+          </>
         )}
 
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-          <input placeholder="Duration (minutes)" value={form.durationMinutes} onChange={(e) => set("durationMinutes", e.target.value)} style={inputStyle} type="number" min={0}/>
           <input placeholder="XP reward" value={form.xpReward} onChange={(e) => set("xpReward", e.target.value)} style={inputStyle} type="number" min={0}/>
+          {form.kind === "video" && (
+            <input placeholder="Duration (minutes)" value={form.durationMinutes ?? "10"} onChange={(e) => set("durationMinutes", e.target.value)} style={inputStyle} type="number" min={0}/>
+          )}
         </div>
       </div>
 
       <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
-        <GoldButton onClick={() => {
-          if (!form.title) return;
-          if (form.kind === "video" && !form.videoUrl) return;
-          if (form.kind === "reading" && !form.content.trim()) return;
-          onSave(form);
-        }} disabled={isLoading}>
-          {form.kind === "video" ? <><Video size={13}/> Add Video</> : <><AlignLeft size={13}/> Add Reading</>}
+        <GoldButton onClick={() => { if (canSave) onSave(form); }} disabled={isLoading || !canSave}>
+          {form.kind === "video" ? <><Video size={13}/> Add Video</> : <><FileText size={13}/> Add Reading</>}
         </GoldButton>
         <button onClick={onCancel} style={{ background: "none", border: `1.5px solid ${B.light}`, borderRadius: 10, padding: "9px 18px", color: B.muted, fontWeight: 600, cursor: "pointer", fontSize: 13 }}>Cancel</button>
       </div>
@@ -328,6 +589,10 @@ export default function CourseDetail() {
   const updateCourse = useUpdateCourse();
   const deleteCourse = useDeleteCourse();
   const [, setLocation] = useLocation();
+  
+  const [tab, setTab] = useState<LessonKind>("video");
+  const [showAdd, setShowAdd] = useState(false);
+  const [activeDocumentLesson, setActiveDocumentLesson] = useState<any | null>(null);
 
   const onDeleteCourse = async () => {
     if (!course) return;
@@ -341,12 +606,49 @@ export default function CourseDetail() {
       window.alert(err?.message ?? "Couldn't delete course.");
     }
   };
+  const onDelete = async (lessonId: number) => {
+    if (!course) return;
+    if (!window.confirm("Permanently delete this lesson? This cannot be undone.")) {
+      return;
+    }
 
-  const [tab, setTab] = useState<LessonKind>("video");
-  const [showAdd, setShowAdd] = useState(false);
+    // Close reader panel immediately before the async work starts
+    if (activeDocumentLesson?.id === lessonId) {
+      setActiveDocumentLesson(null);
+    }
+
+    // Optimistically remove from cache so the row disappears instantly
+    const queryKey = getGetCourseQueryKey(id);
+    const previous = qc.getQueryData(queryKey);
+    qc.setQueryData(queryKey, (old: any) => {
+      if (!old || !Array.isArray(old.lessons)) return old;
+      return { ...old, lessons: old.lessons.filter((l: any) => l.id !== lessonId) };
+    });
+
+    try {
+      await deleteLesson.mutateAsync({ id: lessonId, courseId: id });
+      // Do NOT call invalidateQueries here — useDeleteLesson's onSettled already
+      // handles it. A second invalidation races with the first and can momentarily
+      // re-surface the deleted lesson from stale server data.
+    } catch (err: any) {
+      // Restore previous cache on failure
+      if (previous !== undefined) {
+        qc.setQueryData(queryKey, previous as any);
+      } else {
+        await qc.invalidateQueries({ queryKey, exact: true, refetchType: "all" });
+      }
+      window.alert(err?.message ?? "Couldn't delete lesson.");
+    }
+  };
 
   const videos = lessons.filter((l) => (l.kind ?? "video") === "video");
   const readings = lessons.filter((l) => l.kind === "reading");
+
+  const getDocumentSource = (lesson: any) => {
+    const content = lesson?.content ?? "";
+    if (content.startsWith("__pdf__:")) return { type: "pdf", url: content.replace("__pdf__:", "") };
+    return { type: "none", url: "" };
+  };
   const visible = tab === "video" ? videos : readings;
 
   const onEnroll = async () => {
@@ -356,25 +658,42 @@ export default function CourseDetail() {
   };
 
   const onAddLesson = async (form: any) => {
-    await createLesson.mutateAsync({
+    // Capture the base64 PDF content before the mutation. The server cannot
+    // persist it, so the cache will lose it after the success refetch unless we
+    // manually restore it.
+    const clientContent = form.kind === "reading" ? (form.content ?? "") : "";
+
+    const created = await createLesson.mutateAsync({
       courseId: id,
       data: {
-        title: form.title, description: form.description, kind: form.kind,
+        title: form.title,
+        description: form.description,
+        kind: form.kind,
         videoUrl: form.kind === "video" ? form.videoUrl : "",
-        content: form.kind === "reading" ? form.content : "",
-        durationMinutes: parseInt(form.durationMinutes, 10) || 10,
+        content: clientContent,
+        durationMin: parseInt(form.durationMinutes, 10) || 10,
         xpReward: parseInt(form.xpReward, 10) || 20,
       } as any,
     });
-    await qc.invalidateQueries({ queryKey: getGetCourseQueryKey(id) });
+
+    // After onSuccess runs, the cache lesson has the server shape (no content).
+    // Patch the content back so the PDF viewer works immediately without refresh.
+    if (form.kind === "reading" && clientContent && created?.id) {
+      qc.setQueryData(getGetCourseQueryKey(id), (old: any) => {
+        if (!old || !Array.isArray(old.lessons)) return old;
+        return {
+          ...old,
+          lessons: old.lessons.map((l: any) =>
+            l.id === created.id ? { ...l, content: clientContent } : l
+          ),
+        };
+      });
+    }
+
+    setTab(form.kind);
     setShowAdd(false);
   };
 
-  const onDelete = async (lessonId: number) => {
-    if (!window.confirm("Delete this lesson?")) return;
-    await deleteLesson.mutateAsync({ id: lessonId });
-    await qc.invalidateQueries({ queryKey: getGetCourseQueryKey(id) });
-  };
 
   const onUpdateThumbnail = async (patch: any) => {
     try {
@@ -550,6 +869,26 @@ export default function CourseDetail() {
               />
             )}
 
+            {activeDocumentLesson ? (
+              (() => {
+                const doc = getDocumentSource(activeDocumentLesson);
+                return (
+                  <div style={{ margin: "18px 0", borderRadius: 20, overflow: "hidden", border: `1.5px solid ${B.light}` }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "14px 18px", background: B.offW, borderBottom: `1px solid ${B.light}` }}>
+                      <div>
+                        <div style={{ fontWeight: 700, color: B.navy }}>{activeDocumentLesson.title}</div>
+                        <div style={{ fontSize: 12, color: B.muted }}>Reading lesson loaded inline</div>
+                      </div>
+                      <button onClick={() => setActiveDocumentLesson(null)} style={{ border: "none", background: "transparent", color: B.muted, cursor: "pointer", padding: 6, borderRadius: 10 }} title="Close reader">
+                        <X size={16}/>
+                      </button>
+                    </div>
+                    <PdfSlidePlayer pdfUrl={doc.url} title={activeDocumentLesson.title} />
+                  </div>
+                );
+              })()
+            ) : null}
+
             {visible.length === 0 ? (
               <div style={{ textAlign: "center", padding: "40px 20px", background: B.offW, borderRadius: 14, border: `1.5px dashed ${B.light}` }}>
                 <div style={{ fontSize: 32, marginBottom: 8, opacity: .4 }}>{tab === "video" ? "🎬" : "📖"}</div>
@@ -600,24 +939,48 @@ export default function CourseDetail() {
                         </div>
                       </div>
 
-                      <Link href={`/lessons/${l.id}`} style={{
-                        background: `linear-gradient(135deg, ${B.navy}, ${B.navyL})`,
-                        color: B.white, textDecoration: "none",
-                        padding: "8px 16px", borderRadius: 10, fontSize: 12.5, fontWeight: 700,
-                        display: "inline-flex", alignItems: "center", gap: 6,
-                      }}>
-                        {kind === "video" ? <><Play size={12}/> Watch</> : <><BookOpen size={12}/> Read</>}
-                        <ChevronRight size={12}/>
-                      </Link>
+{kind === "video" ? (
+                          <Link href={`/lessons/${l.id}`} style={{
+                            background: `linear-gradient(135deg, ${B.navy}, ${B.navyL})`,
+                            color: B.white, textDecoration: "none",
+                            padding: "8px 16px", borderRadius: 10, fontSize: 12.5, fontWeight: 700,
+                            display: "inline-flex", alignItems: "center", gap: 6,
+                          }}>
+                            <Play size={12}/> Watch
+                            <ChevronRight size={12}/>
+                          </Link>
+                        ) : l.content?.startsWith("__pdf__:") ? (
+                          <button type="button" onClick={() => setActiveDocumentLesson(l)} style={{
+                            background: `linear-gradient(135deg, ${B.navy}, ${B.navyL})`,
+                            color: B.white, border: "none", padding: "8px 16px", borderRadius: 10,
+                            fontSize: 12.5, fontWeight: 700, cursor: "pointer", display: "inline-flex",
+                            alignItems: "center", gap: 6,
+                          }}>
+                            <BookOpen size={12}/> Read
+                            <ChevronRight size={12}/>
+                          </button>
+                        ) : (
+                          <Link href={`/lessons/${l.id}`} style={{
+                            background: `linear-gradient(135deg, ${B.navy}, ${B.navyL})`,
+                            color: B.white, textDecoration: "none",
+                            padding: "8px 16px", borderRadius: 10, fontSize: 12.5, fontWeight: 700,
+                            display: "inline-flex", alignItems: "center", gap: 6,
+                          }}>
+                            <BookOpen size={12}/> Read
+                            <ChevronRight size={12}/>
+                          </Link>
+                        )}
 
                       {isStaff && (
-                        <button onClick={() => onDelete(l.id)} style={{
+                        <button type="button" onClick={() => onDelete(l.id)} disabled={deleteLesson.isPending} style={{
                           background: "transparent", border: `1px solid ${B.light}`, color: B.error,
-                          padding: 8, borderRadius: 9, cursor: "pointer", display: "flex",
+                          padding: 8, borderRadius: 9, cursor: deleteLesson.isPending ? "wait" : "pointer", display: "flex",
+                          opacity: deleteLesson.isPending ? 0.5 : 1,
                         }} title="Delete lesson">
                           <Trash2 size={14}/>
                         </button>
                       )}
+
                     </div>
                   );
                 })}

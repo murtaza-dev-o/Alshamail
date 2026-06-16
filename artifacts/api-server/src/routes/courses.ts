@@ -100,7 +100,7 @@ router.get("/courses/:id", async (req, res): Promise<void> => {
   const [shaped] = await shapeCourses([c]);
   res.json({
     course: shaped,
-    lessons: courseLessons,
+    lessons: courseLessons.map((l) => ({ ...l, durationMinutes: l.durationMin })),
     enrolled,
     completedLessonIds,
     progress,

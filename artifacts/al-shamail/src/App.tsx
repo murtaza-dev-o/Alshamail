@@ -1,4 +1,5 @@
 import { Component, Suspense, lazy, type ReactNode } from "react";
+import { SkeletonGrid } from "@/lib/smooth";
 import { Switch, Route, Router as WouterRouter } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
@@ -165,41 +166,144 @@ class AppErrorBoundary extends Component<
   }
 }
 
+function RouteFallback() {
+  return (
+    <div style={{ padding: 24 }}>
+      <SkeletonGrid count={2} />
+    </div>
+  );
+}
+
 function Router() {
   return (
     <Switch>
-      <Route path="/" component={Home} />
-      <Route path="/apply" component={Apply} />
-      <Route path="/login" component={Login} />
-      <Route path="/dashboard" component={DashboardRedirect} />
-      <Route path="/student" component={StudentDashboard} />
-      <Route path="/teacher" component={TeacherDashboard} />
-      <Route path="/teacher/students" component={TeacherStudents} />
-      <Route path="/admin" component={AdminDashboard} />
-      <Route path="/admin/applications" component={AdminApplications} />
-      <Route path="/admin/applications-legacy" component={Admin} />
-      <Route path="/admin/users" component={AdminUsers} />
-      <Route path="/courses" component={CoursesPage} />
-      <Route path="/courses/:id" component={CourseDetail} />
-      <Route path="/lessons/:id" component={LessonView} />
-      <Route path="/lessons/:id/quiz" component={QuizView} />
-      <Route path="/schedule" component={SchedulePage} />
-      <Route path="/badges" component={BadgesPage} />
-      <Route path="/leaderboard" component={LeaderboardPage} />
-      <Route path="/profile" component={ProfilePage} />
-      <Route path="/messages" component={MessagesPage} />
-      <Route path="/messages/:userId" component={MessagesPage} />
-      <Route path="/assignments" component={AssignmentsPage} />
-      <Route path="/about" component={AboutPublic} />
-      <Route path="/contact" component={ContactPublic} />
-      <Route path="/courses-info" component={CoursesInfo} />
-      <Route path="/teachers" component={TeachersPublic} />
-      <Route path="/syllabus/book-list" component={SyllabusBookList} />
-      <Route path="/syllabus/semesters" component={SyllabusSemesters} />
-      <Route path="/enrollment/rules" component={EnrollmentRules} />
-      <Route path="/enrollment/fees" component={EnrollmentFees} />
-      <Route path="/enrollment/documents" component={EnrollmentDocuments} />
-      <Route component={NotFound} />
+      <Route path="/">{() => (
+        <Suspense fallback={<RouteFallback/>}><Home/></Suspense>
+      )}</Route>
+
+      <Route path="/apply">{() => (
+        <Suspense fallback={<RouteFallback/>}><Apply/></Suspense>
+      )}</Route>
+
+      <Route path="/login">{() => (
+        <Suspense fallback={<RouteFallback/>}><Login/></Suspense>
+      )}</Route>
+
+      <Route path="/dashboard">{() => (
+        <Suspense fallback={<RouteFallback/>}><DashboardRedirect/></Suspense>
+      )}</Route>
+
+      <Route path="/student">{() => (
+        <Suspense fallback={<RouteFallback/>}><StudentDashboard/></Suspense>
+      )}</Route>
+
+      <Route path="/teacher">{() => (
+        <Suspense fallback={<RouteFallback/>}><TeacherDashboard/></Suspense>
+      )}</Route>
+
+      <Route path="/teacher/students">{() => (
+        <Suspense fallback={<RouteFallback/>}><TeacherStudents/></Suspense>
+      )}</Route>
+
+      <Route path="/admin">{() => (
+        <Suspense fallback={<RouteFallback/>}><AdminDashboard/></Suspense>
+      )}</Route>
+
+      <Route path="/admin/applications">{() => (
+        <Suspense fallback={<RouteFallback/>}><AdminApplications/></Suspense>
+      )}</Route>
+
+      <Route path="/admin/applications-legacy">{() => (
+        <Suspense fallback={<RouteFallback/>}><Admin/></Suspense>
+      )}</Route>
+
+      <Route path="/admin/users">{() => (
+        <Suspense fallback={<RouteFallback/>}><AdminUsers/></Suspense>
+      )}</Route>
+
+      <Route path="/courses">{() => (
+        <Suspense fallback={<RouteFallback/>}><CoursesPage/></Suspense>
+      )}</Route>
+
+      <Route path="/courses/:id">{() => (
+        <Suspense fallback={<RouteFallback/>}><CourseDetail/></Suspense>
+      )}</Route>
+
+      <Route path="/lessons/:id">{() => (
+        <Suspense fallback={<RouteFallback/>}><LessonView/></Suspense>
+      )}</Route>
+
+      <Route path="/lessons/:id/quiz">{() => (
+        <Suspense fallback={<RouteFallback/>}><QuizView/></Suspense>
+      )}</Route>
+
+      <Route path="/schedule">{() => (
+        <Suspense fallback={<RouteFallback/>}><SchedulePage/></Suspense>
+      )}</Route>
+
+      <Route path="/badges">{() => (
+        <Suspense fallback={<RouteFallback/>}><BadgesPage/></Suspense>
+      )}</Route>
+
+      <Route path="/leaderboard">{() => (
+        <Suspense fallback={<RouteFallback/>}><LeaderboardPage/></Suspense>
+      )}</Route>
+
+      <Route path="/profile">{() => (
+        <Suspense fallback={<RouteFallback/>}><ProfilePage/></Suspense>
+      )}</Route>
+
+      <Route path="/messages">{() => (
+        <Suspense fallback={<RouteFallback/>}><MessagesPage/></Suspense>
+      )}</Route>
+
+      <Route path="/messages/:userId">{() => (
+        <Suspense fallback={<RouteFallback/>}><MessagesPage/></Suspense>
+      )}</Route>
+
+      <Route path="/assignments">{() => (
+        <Suspense fallback={<RouteFallback/>}><AssignmentsPage/></Suspense>
+      )}</Route>
+
+      <Route path="/about">{() => (
+        <Suspense fallback={<RouteFallback/>}><AboutPublic/></Suspense>
+      )}</Route>
+
+      <Route path="/contact">{() => (
+        <Suspense fallback={<RouteFallback/>}><ContactPublic/></Suspense>
+      )}</Route>
+
+      <Route path="/courses-info">{() => (
+        <Suspense fallback={<RouteFallback/>}><CoursesInfo/></Suspense>
+      )}</Route>
+
+      <Route path="/teachers">{() => (
+        <Suspense fallback={<RouteFallback/>}><TeachersPublic/></Suspense>
+      )}</Route>
+
+      <Route path="/syllabus/book-list">{() => (
+        <Suspense fallback={<RouteFallback/>}><SyllabusBookList/></Suspense>
+      )}</Route>
+
+      <Route path="/syllabus/semesters">{() => (
+        <Suspense fallback={<RouteFallback/>}><SyllabusSemesters/></Suspense>
+      )}</Route>
+
+      <Route path="/enrollment/rules">{() => (
+        <Suspense fallback={<RouteFallback/>}><EnrollmentRules/></Suspense>
+      )}</Route>
+
+      <Route path="/enrollment/fees">{() => (
+        <Suspense fallback={<RouteFallback/>}><EnrollmentFees/></Suspense>
+      )}</Route>
+
+      <Route path="/enrollment/documents">{() => (
+        <Suspense fallback={<RouteFallback/>}><EnrollmentDocuments/></Suspense>
+      )}</Route>
+
+      <Route>{() => (
+        <Suspense fallback={<RouteFallback/>}><NotFound/></Suspense>
+      )}</Route>
     </Switch>
   );
 }
@@ -210,7 +314,11 @@ function App() {
       <QueryClientProvider client={queryClient}>
         <TooltipProvider>
           <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
-            <Suspense fallback={null}>
+            <Suspense fallback={(
+              <div style={{ minHeight: "60vh", display: "grid", placeItems: "center", padding: 24 }}>
+                <SkeletonGrid count={4} />
+              </div>
+            )}>
               <Router />
             </Suspense>
           </WouterRouter>

@@ -480,9 +480,64 @@ export function useCreateLesson() {
         method: "POST",
         body: JSON.stringify(vars.data),
       }),
-    onSuccess: (_d, v) => {
-      qc.invalidateQueries({ queryKey: getGetCourseQueryKey(v.courseId) });
-      qc.invalidateQueries({ queryKey: getListCoursesQueryKey() });
+    onMutate: async (vars) => {
+      if (!vars.courseId) return null;
+      const optimisticId = -Date.now();
+      const optimisticLesson = {
+        id: optimisticId,
+        courseId: vars.courseId,
+        title: vars.data.title ?? "Untitled lesson",
+        description: vars.data.description ?? "",
+        kind: vars.data.kind === "video" ? "video" : "reading",
+        videoUrl: vars.data.videoUrl ?? null,
+        content: vars.data.content ?? null,
+        durationMinutes: Number.isFinite(Number(vars.data.durationMin)) ? Number(vars.data.durationMin) : 10,
+        xpReward: Number.isFinite(Number(vars.data.xpReward)) ? Number(vars.data.xpReward) : 20,
+      };
+      const key = getGetCourseQueryKey(vars.courseId);
+      const previous = qc.getQueryData<any>(key);
+      qc.setQueryData(key, (old: any) => {
+        if (!old || !Array.isArray(old.lessons)) return old;
+        return {
+          ...old,
+          lessons: [...old.lessons, optimisticLesson],
+        };
+      });
+      return { previous, courseId: vars.courseId, optimisticId };
+    },
+    onError: (_err, vars, context) => {
+      if (context?.previous && context.courseId) {
+        qc.setQueryData(getGetCourseQueryKey(context.courseId), context.previous);
+      }
+    },
+    onSuccess: (createdLesson, vars, context) => {
+      if (!vars.courseId) return;
+      const normalizedLesson = {
+        ...createdLesson,
+        durationMinutes: createdLesson.durationMinutes ?? createdLesson.durationMin ?? 10,
+      };
+      qc.setQueryData(getGetCourseQueryKey(vars.courseId), (old: any) => {
+        if (!old || !Array.isArray(old.lessons)) return old;
+        const lessons = old.lessons
+          .map((lesson: any) => (lesson.id === context?.optimisticId ? normalizedLesson : lesson));
+        const filtered = lessons.filter((lesson: any) => lesson.id !== context?.optimisticId || lesson.id === normalizedLesson.id);
+        if (!filtered.some((lesson: any) => lesson.id === normalizedLesson.id)) {
+          filtered.push(normalizedLesson);
+        }
+        return {
+          ...old,
+          lessons: filtered,
+        };
+      });
+    },
+    onSettled: (_d, _err, vars) => {
+      // "none" = mark stale but don't immediately refetch. An instant refetch
+      // would overwrite the cache with server data that has no base64 content,
+      // causing reading lessons to lose their PDF viewer until a manual reload.
+      if (vars?.courseId) {
+        qc.invalidateQueries({ queryKey: getGetCourseQueryKey(vars.courseId), exact: true, refetchType: "none" });
+      }
+      qc.invalidateQueries({ queryKey: getListCoursesQueryKey(), exact: true, refetchType: "none" });
     },
   });
 }
@@ -490,13 +545,58 @@ export function useCreateLesson() {
 export function useDeleteLesson() {
   const qc = useQueryClient();
   return useMutation({
+    retry: false,
     mutationFn: async (vars: { id: number; courseId?: number }) => {
-      await apiFetch(`/lessons/${vars.id}`, { method: "DELETE" });
+      try {
+        await apiFetch(`/lessons/${vars.id}`, { method: "DELETE" });
+      } catch (err: any) {
+        if (err?.message === "Lesson not found.") {
+          return { ok: true, courseId: vars.courseId };
+        }
+        throw err;
+      }
       return { ok: true, courseId: vars.courseId };
     },
-    onSuccess: (d) => {
-      if (d.courseId) qc.invalidateQueries({ queryKey: getGetCourseQueryKey(d.courseId) });
-      qc.invalidateQueries({ queryKey: getListCoursesQueryKey() });
+    onMutate: async (vars) => {
+      if (!vars.courseId) return null;
+      const key = getGetCourseQueryKey(vars.courseId);
+      const previous = qc.getQueryData<any>(key);
+      qc.setQueryData(key, (old: any) => {
+        if (!old || !Array.isArray(old.lessons)) return old;
+        return {
+          ...old,
+          lessons: old.lessons.filter((lesson: any) => lesson.id !== vars.id),
+        };
+      });
+      return { previous, courseId: vars.courseId };
+    },
+    onError: (_err, vars, context) => {
+      if (context?.previous && context.courseId) {
+        qc.setQueryData(getGetCourseQueryKey(context.courseId), context.previous);
+      }
+    },
+    onSuccess: (_d, vars) => {
+      if (!vars.courseId) return;
+      qc.setQueryData(getGetCourseQueryKey(vars.courseId), (old: any) => {
+        if (!old || !Array.isArray(old.lessons)) return old;
+        return {
+          ...old,
+          lessons: old.lessons.filter((lesson: any) => lesson.id !== vars.id),
+        };
+      });
+    },
+    onSettled: (_d, _err, vars) => {
+      // "none" = mark stale, no immediate refetch. A concurrent "all" refetch
+      // races with the optimistic removal and can briefly re-show the deleted
+      // lesson before the server confirms it's gone.
+      if (vars?.courseId) {
+        qc.invalidateQueries({
+          queryKey: getGetCourseQueryKey(vars.courseId),
+          exact: true,
+          refetchType: "none",
+        });
+      }
+      qc.invalidateQueries({ queryKey: getListCoursesQueryKey(), exact: true, refetchType: "none" });
     },
   });
 }

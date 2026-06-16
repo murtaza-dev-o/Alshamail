@@ -128,6 +128,7 @@ export default function LessonView() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [watched, setWatched] = useState(0);
   const [reward, setReward] = useState<{ xpAwarded: number; leveledUp: boolean; level: number; newBadges: any[] } | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => { setReward(null); setWatched(0); }, [id]);
 
@@ -138,14 +139,21 @@ export default function LessonView() {
   };
 
   const onComplete = async () => {
-    const r = await complete.mutateAsync({ id });
-    setReward({ xpAwarded: (r as any).xpAwarded, leveledUp: (r as any).leveledUp, level: (r as any).level, newBadges: (r as any).newBadges ?? [] });
-    await qc.invalidateQueries({ queryKey: getGetLessonQueryKey(id) });
-    if (lesson?.courseId) await qc.invalidateQueries({ queryKey: getGetCourseQueryKey(lesson.courseId) });
-    await qc.invalidateQueries({ queryKey: getGetCurrentUserQueryKey() });
-    await qc.invalidateQueries({ queryKey: getListMyEnrollmentsQueryKey() });
+    try {
+      const r = await complete.mutateAsync({ id });
+      setReward({ xpAwarded: (r as any).xpAwarded, leveledUp: (r as any).leveledUp, level: (r as any).level, newBadges: (r as any).newBadges ?? [] });
+      await qc.invalidateQueries({ queryKey: getGetLessonQueryKey(id) });
+      if (lesson?.courseId) await qc.invalidateQueries({ queryKey: getGetCourseQueryKey(lesson.courseId) });
+      await qc.invalidateQueries({ queryKey: getGetCurrentUserQueryKey() });
+      await qc.invalidateQueries({ queryKey: getListMyEnrollmentsQueryKey() });
+      setErrorMessage(null);
+    } catch (err: any) {
+      setErrorMessage(err?.message ?? "Failed to complete lesson.");
+    }
   };
 
+  const user = me.data?.user;
+  const isStaff = !!user?.isAdmin || user?.role === "teacher";
   const isReading = lesson?.kind === "reading";
   const isYouTube = !isReading && lesson?.videoUrl && (lesson.videoUrl.includes("youtube.com") || lesson.videoUrl.includes("youtu.be"));
   const youTubeId = isYouTube ? extractYouTubeId(lesson.videoUrl) : null;
@@ -160,7 +168,12 @@ export default function LessonView() {
         )}
       </div>
 
-      {!lesson ? (
+      {lessonQ.isError ? (
+        <div style={{ padding: 28, borderRadius: 18, background: B.offW, border: `1px solid ${B.light}`, color: B.error }}>
+          <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 8 }}>Lesson could not be loaded.</div>
+          <div>{String(lessonQ.error?.message ?? "Lesson not found.")}</div>
+        </div>
+      ) : !lesson ? (
         <div style={{ color: B.muted }}>Loading…</div>
       ) : (
         <div style={{ display: "grid", gridTemplateColumns: "1fr 320px", gap: 20 }}>
@@ -249,7 +262,11 @@ export default function LessonView() {
           <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
             {/* Complete card */}
             <Card title="Mark Complete">
-              {lesson.completed && !reward ? (
+              {errorMessage ? (
+                <div style={{ color: B.error, fontWeight: 700, fontSize: 14, lineHeight: 1.6 }}>
+                  {errorMessage}
+                </div>
+              ) : lesson.completed && !reward ? (
                 <div style={{ color: B.success, fontWeight: 700, display: "flex", alignItems: "center", gap: 6, fontSize: 14 }}>
                   <CheckCircle2 size={18}/> You've completed this lesson!
                 </div>
@@ -311,6 +328,7 @@ export default function LessonView() {
                 <ChevronLeft size={14}/> Back to Course
               </Link>
             )}
+
           </div>
         </div>
       )}

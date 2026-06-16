@@ -24,6 +24,16 @@ export function SkeletonCard({
         animation: "pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite",
       }}
     >
+      <style>{`
+        @keyframes shimmer {
+          0% { background-position: 200% 0; }
+          100% { background-position: -200% 0; }
+        }
+        @keyframes pulse {
+          0%, 100% { opacity: 1; }
+          50% { opacity: 0.5; }
+        }
+      `}</style>
       {Array.from({ length: lines }).map((_, i) => (
         <div
           key={i}

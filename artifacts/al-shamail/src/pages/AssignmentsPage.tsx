@@ -683,6 +683,16 @@ export default function AssignmentsPage() {
     setAssignments((prev) => prev.filter((a) => a.id !== id));
   }, []);
 
+  const deleteAssignmentsByCourse = useCallback((courseId: string) => {
+    if (!confirm("Delete all assignments for this subject? This cannot be undone.")) return;
+    setAssignments((prev) => prev.filter((a) => a.courseId !== courseId));
+  }, []);
+
+  const deleteAssignmentsByCourseAndType = useCallback((courseId: string, type: AssignmentType) => {
+    if (!confirm(`Delete all ${assignmentTypeLabel(type)} for this subject? This cannot be undone.`)) return;
+    setAssignments((prev) => prev.filter((a) => !(a.courseId === courseId && a.type === type)));
+  }, []);
+
   const submitWork = useCallback(
     (assignmentId: string) => {
       if (!uploadImage) return;
@@ -870,6 +880,18 @@ export default function AssignmentsPage() {
         <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
           {groupedAssignments.map((group) => {
             const isOpen = expandedCourseId === group.courseId;
+            // prepare subcategory grouping for this course
+            const byType = group.items.reduce<Record<string, Assignment[]>>((acc, item) => {
+              const k = item.type || "homework";
+              acc[k] = acc[k] || [];
+              acc[k].push(item);
+              return acc;
+            }, {});
+            const order: AssignmentType[] = ["test", "homework", "project"];
+            const present = order.filter((t) => (byType as any)[t]?.length > 0);
+            const currentSelected: string | undefined = selectedSubcategory[group.courseId] ?? present[0];
+            const listForRender: Assignment[] = currentSelected ? ((byType as any)[currentSelected] ?? []) : group.items;
+
             return (
               <div key={group.courseId} style={{ borderRadius: 20, overflow: "hidden", border: `1px solid ${B.line}` }}>
                 <button
@@ -904,7 +926,20 @@ export default function AssignmentsPage() {
                       </div>
                     </div>
                   </div>
-                  <div style={{ color: B.muted, display: "flex", alignItems: "center" }}>
+                  <div style={{ color: B.muted, display: "flex", alignItems: "center", gap: 8 }}>
+                    {(isAdmin || isTeacher) && (
+                      <button
+                        onClick={(e) => { e.stopPropagation(); deleteAssignmentsByCourse(group.courseId); }}
+                        title="Delete all assignments for this subject"
+                        style={{
+                          width: 32, height: 32, borderRadius: 8, border: `1px solid ${B.line}`,
+                          background: "#fff5f5", cursor: "pointer", display: "flex",
+                          alignItems: "center", justifyContent: "center", color: B.error,
+                        }}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    )}
                     {isOpen ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
                   </div>
                 </button>
@@ -912,47 +947,38 @@ export default function AssignmentsPage() {
                 {isOpen && (
                   <div style={{ display: "flex", flexDirection: "column", gap: 14, padding: "18px 20px", background: B.offW2 }}>
                     {/* Subcategory tabs (Tests / Homework / Classwork) */}
-                    {(() => {
-                      const byType = group.items.reduce<Record<string, Assignment[]>>((acc, item) => {
-                        const k = item.type || "homework";
-                        acc[k] = acc[k] || [];
-                        acc[k].push(item);
-                        return acc;
-                      }, {});
-                      const order: AssignmentType[] = ["test", "homework", "project"];
-                      const present = order.filter((t) => (byType as any)[t]?.length > 0);
-                      const current = selectedSubcategory[group.courseId] ?? (present[0] || "all");
-                      return (
-                        <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 8 }}>
-                          {present.map((t) => (
+                    <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 8 }}>
+                      {present.map((t) => (
+                        <div key={t} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                          <button
+                            onClick={() => setSelectedSubcategory((s) => ({ ...s, [group.courseId]: t }))}
+                            style={{
+                              padding: "6px 12px", borderRadius: 99, cursor: "pointer",
+                              background: (currentSelected === t) ? `linear-gradient(135deg, ${B.navy}, ${B.navyL})` : B.offW,
+                              color: (currentSelected === t) ? B.white : B.muted, border: `1px solid ${(currentSelected === t) ? "transparent" : B.line}`,
+                              fontWeight: 700, fontSize: 12, fontFamily: "inherit",
+                            }}
+                          >
+                            {t === "homework" ? "Homework" : t === "test" ? "Tests" : "Classwork"} ({(byType as any)[t].length})
+                          </button>
+                          {(isAdmin || isTeacher) && (
                             <button
-                              key={t}
-                              onClick={() => setSelectedSubcategory((s) => ({ ...s, [group.courseId]: t }))}
+                              onClick={() => deleteAssignmentsByCourseAndType(group.courseId, t as AssignmentType)}
+                              title={`Delete all ${(t === "homework" ? "Homework" : t === "test" ? "Tests" : "Classwork")}`}
                               style={{
-                                padding: "6px 12px", borderRadius: 99, cursor: "pointer",
-                                background: current === t ? `linear-gradient(135deg, ${B.navy}, ${B.navyL})` : B.offW,
-                                color: current === t ? B.white : B.muted, border: `1px solid ${current === t ? "transparent" : B.line}`,
-                                fontWeight: 700, fontSize: 12, fontFamily: "inherit",
+                                width: 28, height: 28, borderRadius: 8, border: `1px solid ${B.line}`,
+                                background: "#fff5f5", cursor: "pointer", display: "flex",
+                                alignItems: "center", justifyContent: "center", color: B.error,
                               }}
                             >
-                              {t === "homework" ? "Homework" : t === "test" ? "Tests" : "Classwork"} ({(byType as any)[t].length})
+                              <Trash2 size={12} />
                             </button>
-                          ))}
+                          )}
                         </div>
-                      );
-                    })()}
+                      ))}
+                    </div>
 
-                    {(() => {
-                      const byType = group.items.reduce<Record<string, Assignment[]>>((acc, item) => {
-                        const k = item.type || "homework";
-                        acc[k] = acc[k] || [];
-                        acc[k].push(item);
-                        return acc;
-                      }, {});
-                      const current = selectedSubcategory[group.courseId] ?? Object.keys(byType)[0];
-                      const list = current ? (byType as any)[current] ?? [] : group.items;
-
-                      return list.map((a: Assignment) => {
+                    {listForRender.map((a: Assignment) => {
                       const mySubmission = isStudent
                         ? a.submissions.find((s) => s.studentId === userId)
                         : undefined;
@@ -1048,7 +1074,7 @@ export default function AssignmentsPage() {
                                       alignItems: "center", justifyContent: "center", color: B.muted,
                                     }}
                                   ><Pencil size={13} /></button>
-                                  {isAdmin && (
+                                  {(isAdmin || isTeacher) && (
                                     <button
                                       onClick={(e) => { e.stopPropagation(); deleteAssignment(a.id); }}
                                       style={{
@@ -1243,7 +1269,7 @@ export default function AssignmentsPage() {
                           )}
                         </div>
                       );
-                      })()}
+                    })}
                   </div>
                 )}
               </div>
