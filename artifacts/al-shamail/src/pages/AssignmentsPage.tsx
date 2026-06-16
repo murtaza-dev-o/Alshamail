@@ -627,6 +627,7 @@ export default function AssignmentsPage() {
   const [viewFeedback, setViewFeedback] = useState<{ sub: Submission; title: string } | null>(null);
   const [filterType, setFilterType] = useState<"all" | AssignmentType>("all");
   const [expandedCourseId, setExpandedCourseId] = useState<string | null>(null);
+  const [selectedSubcategory, setSelectedSubcategory] = useState<Record<string, string>>({});
 
   const coursesQuery = useListCourses();
   const courseOptions = useMemo(() => {
@@ -910,7 +911,48 @@ export default function AssignmentsPage() {
 
                 {isOpen && (
                   <div style={{ display: "flex", flexDirection: "column", gap: 14, padding: "18px 20px", background: B.offW2 }}>
-                    {group.items.map((a) => {
+                    {/* Subcategory tabs (Tests / Homework / Classwork) */}
+                    {(() => {
+                      const byType = group.items.reduce<Record<string, Assignment[]>>((acc, item) => {
+                        const k = item.type || "homework";
+                        acc[k] = acc[k] || [];
+                        acc[k].push(item);
+                        return acc;
+                      }, {});
+                      const order: AssignmentType[] = ["test", "homework", "project"];
+                      const present = order.filter((t) => (byType as any)[t]?.length > 0);
+                      const current = selectedSubcategory[group.courseId] ?? (present[0] || "all");
+                      return (
+                        <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 8 }}>
+                          {present.map((t) => (
+                            <button
+                              key={t}
+                              onClick={() => setSelectedSubcategory((s) => ({ ...s, [group.courseId]: t }))}
+                              style={{
+                                padding: "6px 12px", borderRadius: 99, cursor: "pointer",
+                                background: current === t ? `linear-gradient(135deg, ${B.navy}, ${B.navyL})` : B.offW,
+                                color: current === t ? B.white : B.muted, border: `1px solid ${current === t ? "transparent" : B.line}`,
+                                fontWeight: 700, fontSize: 12, fontFamily: "inherit",
+                              }}
+                            >
+                              {t === "homework" ? "Homework" : t === "test" ? "Tests" : "Classwork"} ({(byType as any)[t].length})
+                            </button>
+                          ))}
+                        </div>
+                      );
+                    })()}
+
+                    {(() => {
+                      const byType = group.items.reduce<Record<string, Assignment[]>>((acc, item) => {
+                        const k = item.type || "homework";
+                        acc[k] = acc[k] || [];
+                        acc[k].push(item);
+                        return acc;
+                      }, {});
+                      const current = selectedSubcategory[group.courseId] ?? Object.keys(byType)[0];
+                      const list = current ? (byType as any)[current] ?? [] : group.items;
+
+                      return list.map((a: Assignment) => {
                       const mySubmission = isStudent
                         ? a.submissions.find((s) => s.studentId === userId)
                         : undefined;
