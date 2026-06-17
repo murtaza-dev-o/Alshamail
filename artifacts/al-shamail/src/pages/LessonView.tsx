@@ -155,14 +155,35 @@ export default function LessonView() {
   const user = me.data?.user;
   const isStaff = !!user?.isAdmin || user?.role === "teacher";
   const isReading = lesson?.kind === "reading";
-  const isYouTube = !isReading && lesson?.videoUrl && (lesson.videoUrl.includes("youtube.com") || lesson.videoUrl.includes("youtu.be"));
+  const isYouTube = !isReading && lesson?.videoUrl && !lesson.videoUrl.startsWith("data:") && (lesson.videoUrl.includes("youtube.com") || lesson.videoUrl.includes("youtu.be"));
   const youTubeId = isYouTube ? extractYouTubeId(lesson.videoUrl) : null;
+  const nextVideoLesson = lesson?.next?.kind === "video" ? lesson.next : lesson?.nextVideo ?? null;
+  const prevVideoLesson = lesson?.prev?.kind === "video" ? lesson.prev : lesson?.prevVideo ?? null;
+
+  const pageTitle = lesson?.course?.title ?? lesson?.course?.subject ?? lesson?.title ?? "Lesson";
 
   return (
-    <DashboardLayout title={lesson?.title ?? "Lesson"} subtitle="">
+    <DashboardLayout
+      title={pageTitle}
+    >
       <div style={{ marginBottom: 18 }}>
         {lesson?.courseId && (
-          <Link href={`/courses/${lesson.courseId}`} style={{ color: B.muted, textDecoration: "none", fontSize: 13, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 6 }}>
+          <Link
+            href={`/courses/${lesson.courseId}`}
+            style={{
+              color: B.navy,
+              textDecoration: "none",
+              fontSize: 13,
+              fontWeight: 700,
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 8,
+              padding: "8px 12px",
+              borderRadius: 10,
+              border: `1.5px solid rgba(0,0,0,.18)`,
+              background: B.white,
+            }}
+          >
             <ArrowLeft size={13}/> Back to Course
           </Link>
         )}
@@ -216,20 +237,26 @@ export default function LessonView() {
               /* Video lesson */
               <>
                 <div style={{
-                  background: "#000", borderRadius: 18, overflow: "hidden",
-                  aspectRatio: "16 / 9", boxShadow: "0 8px 40px rgba(0,0,0,.25)",
-                  marginBottom: 16,
-                }}>
-                  {isYouTube && youTubeId ? (
-                    <iframe
-                      src={`https://www.youtube.com/embed/${youTubeId}`}
-                      title={lesson.title} allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                      allowFullScreen style={{ width: "100%", height: "100%", border: 0 }}
-                    />
-                  ) : (
-                    <video ref={videoRef} src={lesson.videoUrl} controls onTimeUpdate={onTimeUpdate} style={{ width: "100%", height: "100%", display: "block" }}/>
-                  )}
-                </div>
+                    background: "#000", borderRadius: 18, overflow: "hidden",
+                    boxShadow: "0 8px 40px rgba(0,0,0,.25)",
+                    marginBottom: 16, maxWidth: "100%", margin: "0 auto 16px",
+                    display: "flex", flexDirection: "column",
+                    aspectRatio: "16 / 9", width: "100%",
+                  }}>
+                    <div style={{ flex: "1 1 auto", minHeight: 0, width: "100%" }}>
+                      {isYouTube && youTubeId ? (
+                        <iframe
+                          key={youTubeId}
+                          src={`https://www.youtube.com/embed/${youTubeId}`}
+                          title={lesson.title} allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                          allowFullScreen style={{ width: "100%", height: "100%", border: 0 }}
+                        />
+                      ) : (
+                        <video key={lesson.videoUrl} ref={videoRef} src={lesson.videoUrl} controls onTimeUpdate={onTimeUpdate} style={{ width: "100%", height: "100%", display: "block" }}/>
+                      )}
+                    </div>
+                    {/* description shown in the Lesson meta card below; removed duplicate here */}
+                  </div>
 
                 {/* Progress bar for native video */}
                 {!isYouTube && (
@@ -242,6 +269,7 @@ export default function LessonView() {
                     </div>
                   </div>
                 )}
+
               </>
             )}
 
@@ -254,7 +282,11 @@ export default function LessonView() {
                 {lesson.hasQuiz && <Pill color={B.navyL}>Quiz available</Pill>}
                 {lesson.completed && <Pill color={B.success}><CheckCircle2 size={11}/> Completed</Pill>}
               </div>
-              {lesson.description && <p style={{ margin: 0, color: B.muted, lineHeight: 1.65, fontSize: 14 }}>{lesson.description}</p>}
+              {lesson.description && (
+                <p style={{ margin: 0, fontSize: 14, lineHeight: 1.7, color: "#374151" }}>
+                  {lesson.description}
+                </p>
+              )}
             </Card>
           </div>
 
@@ -317,21 +349,49 @@ export default function LessonView() {
             )}
 
             {/* Back to course */}
-            {lesson.courseId && (
-              <Link href={`/courses/${lesson.courseId}`} style={{
+<button
+              type="button"
+              onClick={() => nextVideoLesson && navigate(`/lessons/${nextVideoLesson.id}`)}
+              disabled={!nextVideoLesson}
+              style={{
                 display: "flex", alignItems: "center", gap: 8,
                 padding: "12px 16px", borderRadius: 14,
-                background: B.white, border: `1px solid ${B.light}`,
-                color: B.navy, textDecoration: "none", fontSize: 13, fontWeight: 700,
-                boxShadow: "0 2px 8px rgba(27,43,94,.05)",
-              }}>
-                <ChevronLeft size={14}/> Back to Course
-              </Link>
-            )}
-
+                background: nextVideoLesson ? B.white : "rgba(255,255,255,.65)",
+                border: `1.5px solid ${nextVideoLesson ? "rgba(0,0,0,.18)" : "rgba(0,0,0,.08)"}`,
+                color: nextVideoLesson ? B.navy : B.muted,
+                fontSize: 13,
+                fontWeight: 700,
+                boxShadow: nextVideoLesson ? "0 2px 8px rgba(27,43,94,.05)" : "none",
+                cursor: nextVideoLesson ? "pointer" : "not-allowed",
+                opacity: nextVideoLesson ? 1 : 0.6,
+              }}
+            >
+              <Play size={14}/> {nextVideoLesson ? "Watch next lesson" : "No next video"}
+            </button>
+            <button
+              type="button"
+              onClick={() => prevVideoLesson && navigate(`/lessons/${prevVideoLesson.id}`)}
+              disabled={!prevVideoLesson}
+              style={{
+                display: "flex", alignItems: "center", gap: 8,
+                padding: "12px 16px", borderRadius: 14,
+                background: prevVideoLesson ? B.white : "rgba(255,255,255,.65)",
+                border: `1.5px solid ${prevVideoLesson ? "rgba(0,0,0,.18)" : "rgba(0,0,0,.08)"}`,
+                color: prevVideoLesson ? B.navy : B.muted,
+                fontSize: 13,
+                fontWeight: 700,
+                boxShadow: prevVideoLesson ? "0 2px 8px rgba(27,43,94,.05)" : "none",
+                cursor: prevVideoLesson ? "pointer" : "not-allowed",
+                opacity: prevVideoLesson ? 1 : 0.6,
+              }}
+            >
+              <ChevronLeft size={14}/> {prevVideoLesson ? "Watch previous lesson" : "No previous video"}
+            </button>
           </div>
         </div>
       )}
+
     </DashboardLayout>
   );
+
 }

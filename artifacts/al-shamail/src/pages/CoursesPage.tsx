@@ -1,12 +1,12 @@
 import { useMemo, useState } from "react";
 import { Link } from "wouter";
 import {
-  Search, Plus, BookOpen, Upload, Sparkles, Users, CheckCircle2,
+  Search, Plus, BookOpen, Sparkles, Users, CheckCircle2,
   Image as ImageIcon, X, ChevronDown,
 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  useListCourses, useCreateCourse, useEnrollInCourse, useImportCourses,
+  useListCourses, useCreateCourse, useEnrollInCourse,
   useGetCurrentUser, useListMyEnrollments,
   getListCoursesQueryKey, getListMyEnrollmentsQueryKey,
 } from "@workspace/api-client-react";
@@ -252,38 +252,6 @@ function NewCoursePanel({
   );
 }
 
-/* ── Import panel ── */
-function ImportPanel({ onImport, onCancel, isLoading }: { onImport: (json: string) => void; onCancel: () => void; isLoading: boolean }) {
-  const [json, setJson] = useState("");
-  return (
-    <div style={{
-      background: B.white, border: `1.5px dashed ${B.navy}55`, borderRadius: 18,
-      padding: 20, marginBottom: 20,
-    }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
-        <h3 style={{ fontFamily: "'Playfair Display', serif", fontWeight: 800, fontSize: 16, color: B.navy, margin: 0 }}>Import Courses via JSON</h3>
-        <button onClick={onCancel} style={{ background: "none", border: "none", cursor: "pointer", color: B.muted }}><X size={16}/></button>
-      </div>
-      <div style={{ fontSize: 12, color: B.muted, marginBottom: 10, lineHeight: 1.6 }}>
-        Paste a JSON array. Each course can include a <code style={{ background: B.offW, padding: "1px 5px", borderRadius: 4 }}>thumbnailUrl</code> field for a custom image thumbnail.
-        <br/>
-        Schema: <code style={{ background: B.offW, padding: "2px 6px", borderRadius: 4, fontSize: 11 }}>{`[{title, subject, level, description, coverEmoji?, coverColor?, thumbnailUrl?, lessons:[{title,videoUrl|content,kind}]}]`}</code>
-      </div>
-      <textarea
-        value={json} onChange={(e) => setJson(e.target.value)}
-        placeholder='[{"title":"Tajweed Basics","subject":"Quran","level":"Beginner","description":"…","thumbnailUrl":"https://…","lessons":[{"title":"Lesson 1","videoUrl":"https://…","kind":"video"}]}]'
-        style={{ ...inputStyle, minHeight: 160, fontFamily: "ui-monospace,monospace", fontSize: 12, resize: "vertical" }}
-      />
-      <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
-        <PrimaryButton onClick={() => onImport(json)} disabled={isLoading}>Import Courses</PrimaryButton>
-        <button onClick={onCancel} style={{ background: "none", border: `1.5px solid ${B.light}`, borderRadius: 10, padding: "9px 18px", color: B.muted, fontWeight: 600, cursor: "pointer", fontSize: 13 }}>
-          Cancel
-        </button>
-      </div>
-    </div>
-  );
-}
-
 /* ══ MAIN PAGE ══ */
 export default function CoursesPage() {
   const qc = useQueryClient();
@@ -299,12 +267,10 @@ export default function CoursesPage() {
 
   const enroll = useEnrollInCourse();
   const create = useCreateCourse();
-  const importMut = useImportCourses();
 
   const [search, setSearch] = useState("");
   const [levelFilter, setLevelFilter] = useState("All");
   const [showNew, setShowNew] = useState(false);
-  const [showImport, setShowImport] = useState(false);
 
   const allLevels = ["All", ...Array.from(new Set(items.map((c: any) => c.level).filter(Boolean)))];
 
@@ -337,18 +303,6 @@ export default function CoursesPage() {
     setShowNew(false);
   };
 
-  const onImport = async (json: string) => {
-    try {
-      const parsed = JSON.parse(json);
-      const courses = Array.isArray(parsed) ? parsed : parsed.courses;
-      if (!Array.isArray(courses)) { window.alert("Expected an array of courses."); return; }
-      const result = await importMut.mutateAsync({ data: { courses } });
-      await qc.invalidateQueries({ queryKey: getListCoursesQueryKey() });
-      window.alert(`Imported ${(result as any).created} courses.`);
-      setShowImport(false);
-    } catch (err) { window.alert("Invalid JSON: " + (err as Error).message); }
-  };
-
   return (
     <DashboardLayout
       title="Courses"
@@ -356,7 +310,6 @@ export default function CoursesPage() {
     >
       {/* Staff panels */}
       {showNew && isStaff && <NewCoursePanel onSave={onCreate} onCancel={() => setShowNew(false)} isLoading={create.isPending}/>}
-      {showImport && isStaff && <ImportPanel onImport={onImport} onCancel={() => setShowImport(false)} isLoading={importMut.isPending}/>}
 
       <Card>
         {/* Toolbar */}
@@ -386,14 +339,7 @@ export default function CoursesPage() {
 
           {isStaff && (
             <div style={{ display: "flex", gap: 8, marginLeft: "auto" }}>
-              <button onClick={() => { setShowImport((v) => !v); setShowNew(false); }} style={{
-                background: "transparent", border: `1.5px solid ${B.navy}`, color: B.navy,
-                borderRadius: 10, padding: "8px 16px", fontWeight: 700, fontSize: 13,
-                cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 6, fontFamily: "inherit",
-              }}>
-                <Upload size={14}/> Import JSON
-              </button>
-              <GoldButton onClick={() => { setShowNew((v) => !v); setShowImport(false); }}>
+              <GoldButton onClick={() => { setShowNew((v) => !v); }}>
                 <Plus size={14}/> New Course
               </GoldButton>
             </div>

@@ -1,5 +1,9 @@
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type Request } from "express";
 import { eq, and, asc, sql } from "drizzle-orm";
+import multer, { type MulterError } from "multer";
+import path from "path";
+import fs from "fs";
+import { fileURLToPath } from "url";
 import {
   db,
   lessonsTable,
@@ -14,6 +18,45 @@ import { requireAuth } from "../lib/auth";
 import { levelForXp } from "../lib/level";
 
 const router: IRouter = Router();
+
+// Setup multer for video uploads
+const uploadsDir = path.resolve(process.cwd(), "../uploads/videos");
+if (!fs.existsSync(uploadsDir)) {
+  fs.mkdirSync(uploadsDir, { recursive: true });
+}
+
+const storage = multer.diskStorage({
+  destination: (_req: any, _file: any, cb: any) => {
+    cb(null, uploadsDir);
+  },
+  filename: (_req: any, file: any, cb: any) => {
+    const timestamp = Date.now();
+    const ext = path.extname(file.originalname);
+    cb(null, `${timestamp}-${Math.random().toString(36).slice(2)}${ext}`);
+  },
+});
+
+const videoUpload = multer({
+  storage,
+  limits: { fileSize: 500 * 1024 * 1024 }, // 500 MB max
+  fileFilter: (_req: any, file: any, cb: any) => {
+    if (file.mimetype.startsWith("video/")) {
+      cb(null, true);
+    } else {
+      cb(new Error("Only video files are allowed"));
+    }
+  },
+});
+
+router.post("/lessons/upload-video", requireAuth, videoUpload.single("video"), async (req: Request & { file?: Express.Multer.File }, res): Promise<void> => {
+  if (!req.file) {
+    res.status(400).json({ error: "No video file provided." });
+    return;
+  }
+
+  const videoUrl = `/uploads/videos/${req.file.filename}`;
+  res.json({ videoUrl });
+});
 
 router.get("/lessons/:id", async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
@@ -33,6 +76,11 @@ router.get("/lessons/:id", async (req, res): Promise<void> => {
     .where(eq(lessonsTable.courseId, l.courseId))
     .orderBy(asc(lessonsTable.order));
   const idx = siblings.findIndex((x) => x.id === l.id);
+  const nextVideo = siblings.slice(idx + 1).find((x) => x.kind === "video") ?? null;
+  const prevVideo = siblings
+    .slice(0, idx)
+    .reverse()
+    .find((x) => x.kind === "video") ?? null;
 
   let completed = false;
   if (req.user) {
@@ -49,12 +97,14 @@ router.get("/lessons/:id", async (req, res): Promise<void> => {
     ...l,
     durationMinutes: l.durationMin,
     xpReward: 50,
-    description: "",
+    description: l.description ?? "",
     course: course ?? null,
     completed,
     hasQuiz,
     prev: idx > 0 ? siblings[idx - 1] : null,
     next: idx < siblings.length - 1 ? siblings[idx + 1] : null,
+    prevVideo,
+    nextVideo,
   });
 });
 
@@ -78,6 +128,7 @@ router.post("/courses/:id/lessons", requireAuth, async (req, res): Promise<void>
       durationMin: Number.isFinite(Number(d.durationMin)) ? Number(d.durationMin) : 10,
       videoUrl: d.videoUrl ?? null,
       content: d.content ?? null,
+      description: d.description ?? "",
       order: maxOrder + 1,
     })
     .returning();
@@ -96,6 +147,32 @@ router.delete("/lessons/:id", requireAuth, async (req, res): Promise<void> => {
     return;
   }
   res.json({ ok: true });
+});
+
+router.patch("/lessons/:id", requireAuth, async (req, res): Promise<void> => {
+  const id = parseInt(String(req.params.id), 10);
+  if (!Number.isFinite(id)) {
+    res.status(400).json({ error: "Invalid id." });
+    return;
+  }
+  const d = req.body ?? {};
+  const [updated] = await db
+    .update(lessonsTable)
+    .set({
+      title: d.title ?? undefined,
+      kind: d.kind === "video" ? "video" : "reading",
+      durationMin: Number.isFinite(Number(d.durationMin)) ? Number(d.durationMin) : 10,
+      videoUrl: d.kind === "video" ? (d.videoUrl ?? null) : null,
+      content: d.kind === "reading" ? (d.content ?? null) : null,
+      description: typeof d.description === "string" ? d.description : undefined,
+    })
+    .where(eq(lessonsTable.id, id))
+    .returning();
+  if (!updated) {
+    res.status(404).json({ error: "Lesson not found." });
+    return;
+  }
+  res.json(updated);
 });
 
 router.post("/lessons/:id/complete", requireAuth, async (req, res): Promise<void> => {

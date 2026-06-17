@@ -48,6 +48,9 @@ Thumbs.db
 .cache/
 .local/
 
+# Uploaded files
+artifacts/api-server/uploads/
+
 # Local runtime logs
 server.log
 api-server.log

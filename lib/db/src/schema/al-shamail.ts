@@ -106,6 +106,7 @@ export const lessonsTable = pgTable(
       .notNull()
       .references(() => coursesTable.id, { onDelete: "cascade" }),
     title: text("title").notNull(),
+    description: text("description").notNull().default(""),
     kind: text("kind").notNull().default("reading"), // video | reading
     durationMin: integer("duration_min").notNull().default(10),
     videoUrl: text("video_url"),

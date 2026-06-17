@@ -9,7 +9,7 @@ import {
 import {
   useGetCourse, useGetCurrentUser, useCreateLesson, useDeleteLesson,
   useEnrollInCourse, useUpdateCourse, useDeleteCourse,
-  getGetCourseQueryKey, getListMyEnrollmentsQueryKey,
+  getGetCourseQueryKey, getGetLessonQueryKey, getListMyEnrollmentsQueryKey,
 } from "@workspace/api-client-react";
 import { B } from "@/lib/brand";
 import { DashboardLayout, Card, Pill, PrimaryButton, GoldButton, inputStyle } from "@/components/DashboardLayout";
@@ -88,13 +88,22 @@ function PdfSlidePlayer({ pdfUrl, title }: { pdfUrl: string; title?: string }) {
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
 
-      canvas.width = viewport.width;
-      canvas.height = viewport.height;
+      const buffer = document.createElement("canvas");
+      buffer.width = viewport.width;
+      buffer.height = viewport.height;
+      const bufferCtx = buffer.getContext("2d");
+      if (!bufferCtx) return;
 
-      const renderTask = page.render({ canvasContext: ctx, viewport });
+      canvas.style.opacity = "0";
+      const renderTask = page.render({ canvasContext: bufferCtx, viewport });
       renderTaskRef.current = renderTask;
       await renderTask.promise;
       renderTaskRef.current = null;
+
+      canvas.width = viewport.width;
+      canvas.height = viewport.height;
+      ctx.drawImage(buffer, 0, 0);
+      canvas.style.opacity = "1";
     } catch (err: any) {
       if (err?.name !== "RenderingCancelledException") {
         console.error("Render error:", err);
@@ -129,6 +138,9 @@ function PdfSlidePlayer({ pdfUrl, title }: { pdfUrl: string; title?: string }) {
       display: "flex",
       flexDirection: "column",
       userSelect: "none",
+      width: "fit-content",
+      maxWidth: "100%",
+      margin: "18px auto",
     }}>
       <div style={{
         display: "flex", alignItems: "center", justifyContent: "space-between",
@@ -159,8 +171,8 @@ function PdfSlidePlayer({ pdfUrl, title }: { pdfUrl: string; title?: string }) {
         flex: 1, overflowY: "auto", overflowX: "auto",
         background: "#1e2535",
         display: "flex", alignItems: "flex-start", justifyContent: "center",
-        padding: "28px 20px",
-        minHeight: 420,
+        padding: "18px 14px",
+        minHeight: 280,
       }}>
         {isLoading && (
           <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 16, margin: "auto", paddingTop: 60 }}>
@@ -178,8 +190,12 @@ function PdfSlidePlayer({ pdfUrl, title }: { pdfUrl: string; title?: string }) {
           <canvas ref={canvasRef} style={{
             boxShadow: "0 4px 32px rgba(0,0,0,.5)",
             borderRadius: 6,
+            width: "auto",
             maxWidth: "100%",
+            maxHeight: 520,
+            height: "auto",
             display: "block",
+            transition: "opacity .15s ease",
           }}/>
         )}
       </div>
@@ -316,33 +332,77 @@ function renderInline(text: string): React.ReactNode {
 
 /* ── Add lesson panel ── */
 function AddLessonPanel({
-  defaultKind, onSave, onCancel, isLoading,
+  defaultKind, onSave, onCancel, isLoading, initialLesson, mode,
 }: {
   defaultKind: LessonKind; onSave: (data: any) => void; onCancel: () => void; isLoading: boolean;
+  initialLesson?: any; mode?: "add" | "edit";
 }) {
   const [form, setForm] = useState({
-    title: "", description: "", kind: defaultKind,
-    videoUrl: "", content: "", durationMinutes: "10", xpReward: "20",
+    title: initialLesson?.title ?? "",
+    description: initialLesson?.description ?? "",
+    kind: (initialLesson?.kind as LessonKind) ?? defaultKind,
+    videoUrl: initialLesson?.videoUrl ?? "",
+    content: initialLesson?.content ?? "",
+    durationMinutes: initialLesson?.durationMin?.toString() ?? "10",
+    xpReward: initialLesson?.xpReward?.toString() ?? "20",
   });
-  const [videoFileName, setVideoFileName] = useState("");
-  const [videoObjectUrl, setVideoObjectUrl] = useState<string | null>(null);
-  const [pdfFileName, setPdfFileName] = useState("");
-  const [pdfObjectUrl, setPdfObjectUrl] = useState<string | null>(null);
+  const [videoFileName, setVideoFileName] = useState(initialLesson?.videoUrl ? "Lesson video" : "");
+  const [videoObjectUrl, setVideoObjectUrl] = useState<string | null>(initialLesson?.videoUrl ?? null);
+  const [isUploadingVideo, setIsUploadingVideo] = useState(false);
+  const [pdfFileName, setPdfFileName] = useState(initialLesson?.content?.startsWith("__pdf__:") ? "Lesson PDF" : "");
+  const [pdfObjectUrl, setPdfObjectUrl] = useState<string | null>(initialLesson?.content?.startsWith("__pdf__:") ? initialLesson.content : null);
   const videoFileRef = useRef<HTMLInputElement>(null);
   const pdfFileRef = useRef<HTMLInputElement>(null);
   const set = (k: string, v: string) => setForm((f) => ({ ...f, [k]: v }));
 
-  const importVideoFile = (file?: File) => {
+  useEffect(() => {
+    if (!initialLesson) return;
+    setForm({
+      title: initialLesson.title ?? "",
+      description: initialLesson.description ?? "",
+      kind: (initialLesson.kind as LessonKind) ?? defaultKind,
+      videoUrl: initialLesson.videoUrl ?? "",
+      content: initialLesson.content ?? "",
+      durationMinutes: initialLesson.durationMin?.toString() ?? "10",
+      xpReward: initialLesson.xpReward?.toString() ?? "20",
+    });
+    setPdfObjectUrl(initialLesson.content?.startsWith("__pdf__:") ? initialLesson.content : null);
+    setPdfFileName(initialLesson.content?.startsWith("__pdf__:") ? "Lesson PDF" : "");
+    setVideoFileName(initialLesson.videoUrl ? "Lesson video" : "");
+    setVideoObjectUrl(initialLesson.videoUrl ?? null);
+  }, [initialLesson, defaultKind]);
+
+  const importVideoFile = async (file?: File) => {
     if (!file) return;
     if (!file.type.startsWith("video/")) {
       window.alert("Please select a video file.");
       return;
     }
-    if (videoObjectUrl) URL.revokeObjectURL(videoObjectUrl);
-    const url = URL.createObjectURL(file);
-    setVideoObjectUrl(url);
-    setVideoFileName(file.name);
-    set("videoUrl", url);
+
+    setIsUploadingVideo(true);
+    try {
+      const formData = new FormData();
+      formData.append("video", file);
+
+      const res = await fetch("/api/lessons/upload-video", {
+        method: "POST",
+        body: formData,
+      });
+
+      if (!res.ok) {
+        const errorText = await res.text();
+        throw new Error(errorText || "Failed to upload video.");
+      }
+
+      const { videoUrl } = await res.json();
+      setVideoObjectUrl(videoUrl);
+      setVideoFileName(file.name);
+      set("videoUrl", videoUrl);
+    } catch (err: any) {
+      window.alert(err?.message ?? "Could not upload video. Please try again.");
+    } finally {
+      setIsUploadingVideo(false);
+    }
   };
 
   const importDocFile = (file?: File) => {
@@ -370,24 +430,9 @@ function AddLessonPanel({
     <div style={{ background: `${B.gold}0A`, border: `1.5px dashed ${B.gold}88`, borderRadius: 16, padding: 20, marginBottom: 14 }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
         <h4 style={{ fontFamily: "'Playfair Display',serif", fontWeight: 800, color: B.navy, margin: 0, fontSize: 15 }}>
-          Add {form.kind === "video" ? "Video Lesson" : "Reading Lesson"}
+          {mode === "edit" ? "Edit" : "Add"} {form.kind === "video" ? "Video Lesson" : "Reading Lesson"}
         </h4>
         <button onClick={onCancel} style={{ background: "none", border: "none", cursor: "pointer", color: B.muted }}><X size={16}/></button>
-      </div>
-
-      <div style={{ display: "flex", gap: 6, marginBottom: 14 }}>
-        {(["video","reading"] as LessonKind[]).map((k) => (
-          <button key={k} type="button" onClick={() => set("kind", k)} style={{
-            display: "inline-flex", alignItems: "center", gap: 6,
-            padding: "7px 14px", borderRadius: 99, fontSize: 12, fontWeight: 800, cursor: "pointer",
-            border: `1.5px solid ${form.kind === k ? B.gold : B.light}`,
-            background: form.kind === k ? `${B.gold}18` : B.white,
-            color: form.kind === k ? B.gold : B.muted, fontFamily: "inherit",
-          }}>
-            {k === "video" ? <Video size={13}/> : <FileText size={13}/>}
-            {k === "video" ? "Video" : "Reading (PDF)"}
-          </button>
-        ))}
       </div>
 
       <div style={{ display: "grid", gap: 10 }}>
@@ -398,11 +443,12 @@ function AddLessonPanel({
           <>
             <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 10, alignItems: "center" }}>
               <input placeholder="Video URL (YouTube or .mp4)" value={form.videoUrl} onChange={(e) => set("videoUrl", e.target.value)} style={inputStyle}/>
-              <button type="button" onClick={() => videoFileRef.current?.click()} style={{
+              <button type="button" onClick={() => videoFileRef.current?.click()} disabled={isUploadingVideo} style={{
                 border: `1.5px solid ${B.light}`, borderRadius: 10, padding: "10px 14px",
-                background: B.white, color: B.navy, cursor: "pointer", fontWeight: 700, fontSize: 13,
+                background: B.white, color: B.navy, cursor: isUploadingVideo ? "wait" : "pointer", fontWeight: 700, fontSize: 13,
+                opacity: isUploadingVideo ? 0.6 : 1,
               }}>
-                Import
+                {isUploadingVideo ? "Uploading…" : "Import"}
               </button>
             </div>
             {videoFileName && (
@@ -410,7 +456,7 @@ function AddLessonPanel({
                 Imported: <strong style={{ color: B.navy }}>{videoFileName}</strong>
               </div>
             )}
-            <input ref={videoFileRef} type="file" accept="video/*" style={{ display: "none" }}
+            <input ref={videoFileRef} type="file" accept="video/*" style={{ display: "none" }} disabled={isUploadingVideo}
               onChange={(e) => { importVideoFile(e.target.files?.[0]); if (e.target) e.target.value = ""; }}/>
           </>
         ) : (
@@ -467,7 +513,13 @@ function AddLessonPanel({
 
       <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
         <GoldButton onClick={() => { if (canSave) onSave(form); }} disabled={isLoading || !canSave}>
-          {form.kind === "video" ? <><Video size={13}/> Add Video</> : <><FileText size={13}/> Add Reading</>}
+          {form.kind === "video"
+            ? (mode === "edit"
+                ? <><Video size={13}/> Update Video</>
+                : <><Video size={13}/> Add Video</>)
+            : (mode === "edit"
+                ? <><FileText size={13}/> Update Reading</>
+                : <><FileText size={13}/> Add Reading</>)}
         </GoldButton>
         <button onClick={onCancel} style={{ background: "none", border: `1.5px solid ${B.light}`, borderRadius: 10, padding: "9px 18px", color: B.muted, fontWeight: 600, cursor: "pointer", fontSize: 13 }}>Cancel</button>
       </div>
@@ -593,6 +645,8 @@ export default function CourseDetail() {
   const [tab, setTab] = useState<LessonKind>("video");
   const [showAdd, setShowAdd] = useState(false);
   const [activeDocumentLesson, setActiveDocumentLesson] = useState<any | null>(null);
+  const [editingLesson, setEditingLesson] = useState<any | null>(null);
+  const [isUpdatingLesson, setIsUpdatingLesson] = useState(false);
 
   const onDeleteCourse = async () => {
     if (!course) return;
@@ -649,7 +703,10 @@ export default function CourseDetail() {
     if (content.startsWith("__pdf__:")) return { type: "pdf", url: content.replace("__pdf__:", "") };
     return { type: "none", url: "" };
   };
-  const visible = tab === "video" ? videos : readings;
+  const visible = tab === "video"
+    ? videos
+    : readings.filter((lesson) => !activeDocumentLesson || lesson.id !== activeDocumentLesson.id);
+  const shouldShowEmptyPlaceholder = visible.length === 0 && (tab === "video" ? true : readings.length === 0);
 
   const onEnroll = async () => {
     await enroll.mutateAsync({ id });
@@ -694,6 +751,56 @@ export default function CourseDetail() {
     setShowAdd(false);
   };
 
+  const onUpdateLesson = async (form: any) => {
+    if (!editingLesson) return;
+    try {
+      setIsUpdatingLesson(true);
+      const payload = {
+        title: form.title,
+        description: form.description,
+        kind: form.kind,
+        durationMin: parseInt(form.durationMinutes, 10) || 10,
+        videoUrl: form.kind === "video" ? form.videoUrl : "",
+        content: form.kind === "reading" ? (form.content ?? "") : null,
+      };
+      const res = await fetch(`/api/lessons/${editingLesson.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        const message = await res.text();
+        throw new Error(message || "Failed to update lesson.");
+      }
+      const updated = await res.json();
+
+      qc.setQueryData(getGetCourseQueryKey(id), (old: any) => {
+        if (!old || !Array.isArray(old.lessons)) return old;
+        return {
+          ...old,
+          lessons: old.lessons.map((l: any) =>
+            l.id === editingLesson.id
+              ? { ...l, ...updated, durationMinutes: updated.durationMin }
+              : l
+          ),
+        };
+      });
+
+      setEditingLesson(null);
+      setActiveDocumentLesson((current) =>
+        current?.id === editingLesson.id
+          ? { ...current, ...updated, durationMinutes: updated.durationMin }
+          : current
+      );
+
+      await qc.invalidateQueries({ queryKey: getGetCourseQueryKey(id) });
+      await qc.invalidateQueries({ queryKey: getGetLessonQueryKey(editingLesson.id) });
+    } catch (err: any) {
+      window.alert(err?.message ?? "Couldn't update lesson.");
+    } finally {
+      setIsUpdatingLesson(false);
+    }
+  };
 
   const onUpdateThumbnail = async (patch: any) => {
     try {
@@ -735,7 +842,22 @@ export default function CourseDetail() {
       ) : undefined}
     >
       <div style={{ marginBottom: 18 }}>
-        <Link href="/courses" style={{ color: B.muted, textDecoration: "none", fontSize: 13, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 6 }}>
+        <Link
+          href="/courses"
+          style={{
+            color: B.navy,
+            textDecoration: "none",
+            fontSize: 13,
+            fontWeight: 700,
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 8,
+            padding: "8px 12px",
+            borderRadius: 10,
+            border: `1.5px solid rgba(0,0,0,.18)`,
+            background: B.white,
+          }}
+        >
           <ArrowLeft size={13}/> All Courses
         </Link>
       </div>
@@ -770,12 +892,7 @@ export default function CourseDetail() {
 
                 {/* Overlay content */}
                 <div style={{ position: "absolute", bottom: 0, left: 0, right: 0, padding: "20px 28px", color: B.white }}>
-                  <div style={{ display: "flex", gap: 8, marginBottom: 8, flexWrap: "wrap" }}>
-                    <Pill color={B.goldL}>{course.subject}</Pill>
-                    <Pill color={B.goldL}>{course.level}</Pill>
-                    {course.published ? <Pill color={"#4ade80"}>Published</Pill> : <Pill color={"#f87171"}>Draft</Pill>}
-                  </div>
-                  <h2 style={{ fontFamily: "'Playfair Display',serif", fontWeight: 900, fontSize: 26, margin: 0, textShadow: "0 2px 10px rgba(0,0,0,.3)" }}>{course.title}</h2>
+                  <h2 style={{ fontFamily: "'Playfair Display',serif", fontWeight: 900, fontSize: 26, margin: 0, textShadow: "0 2px 10px rgba(0,0,0,.3)" }}>{course.subject}</h2>
                 </div>
 
                 {/* Enroll button */}
@@ -869,6 +986,17 @@ export default function CourseDetail() {
               />
             )}
 
+            {editingLesson ? (
+              <AddLessonPanel
+                defaultKind={editingLesson.kind ?? "reading"}
+                initialLesson={editingLesson}
+                mode="edit"
+                onSave={onUpdateLesson}
+                onCancel={() => setEditingLesson(null)}
+                isLoading={isUpdatingLesson}
+              />
+            ) : null}
+
             {activeDocumentLesson ? (
               (() => {
                 const doc = getDocumentSource(activeDocumentLesson);
@@ -877,7 +1005,11 @@ export default function CourseDetail() {
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "14px 18px", background: B.offW, borderBottom: `1px solid ${B.light}` }}>
                       <div>
                         <div style={{ fontWeight: 700, color: B.navy }}>{activeDocumentLesson.title}</div>
-                        <div style={{ fontSize: 12, color: B.muted }}>Reading lesson loaded inline</div>
+                        {activeDocumentLesson.description ? (
+                          <div style={{ fontSize: 13, color: B.muted, lineHeight: 1.6, maxWidth: 760, marginTop: 6 }}>
+                            {activeDocumentLesson.description}
+                          </div>
+                        ) : null}
                       </div>
                       <button onClick={() => setActiveDocumentLesson(null)} style={{ border: "none", background: "transparent", color: B.muted, cursor: "pointer", padding: 6, borderRadius: 10 }} title="Close reader">
                         <X size={16}/>
@@ -889,7 +1021,7 @@ export default function CourseDetail() {
               })()
             ) : null}
 
-            {visible.length === 0 ? (
+            {shouldShowEmptyPlaceholder ? (
               <div style={{ textAlign: "center", padding: "40px 20px", background: B.offW, borderRadius: 14, border: `1.5px dashed ${B.light}` }}>
                 <div style={{ fontSize: 32, marginBottom: 8, opacity: .4 }}>{tab === "video" ? "🎬" : "📖"}</div>
                 <div style={{ fontWeight: 700, color: B.navy, marginBottom: 4, fontSize: 15 }}>No {tab === "video" ? "videos" : "reading material"} yet</div>
@@ -925,6 +1057,7 @@ export default function CourseDetail() {
 
                       <div style={{ minWidth: 0 }}>
                         <div style={{ fontWeight: 700, color: B.navy, fontSize: 14, marginBottom: 3 }}>{l.title}</div>
+                        
                         <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
                           {l.durationMinutes > 0 && (
                             <span style={{ fontSize: 11.5, color: B.muted, display: "flex", alignItems: "center", gap: 4 }}>
@@ -940,40 +1073,73 @@ export default function CourseDetail() {
                       </div>
 
 {kind === "video" ? (
-                          <Link href={`/lessons/${l.id}`} style={{
-                            background: `linear-gradient(135deg, ${B.navy}, ${B.navyL})`,
-                            color: B.white, textDecoration: "none",
-                            padding: "8px 16px", borderRadius: 10, fontSize: 12.5, fontWeight: 700,
-                            display: "inline-flex", alignItems: "center", gap: 6,
-                          }}>
-                            <Play size={12}/> Watch
-                            <ChevronRight size={12}/>
-                          </Link>
+                          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                            <Link href={`/lessons/${l.id}`} style={{
+                              background: `linear-gradient(135deg, ${B.navy}, ${B.navyL})`,
+                              color: B.white, textDecoration: "none",
+                              padding: "8px 16px", borderRadius: 10, fontSize: 12.5, fontWeight: 700,
+                              display: "inline-flex", alignItems: "center", gap: 6,
+                            }}>
+                              <Play size={12}/> Watch
+                              <ChevronRight size={12}/>
+                            </Link>
+                            {isStaff && (
+                              <button type="button" onClick={() => setEditingLesson(l)} style={{
+                                background: "transparent", border: "1px solid rgba(0,0,0,0.25)", outline: "1px solid rgba(0,0,0,0.15)", color: B.navy,
+                                padding: "8px 16px", borderRadius: 10, fontSize: 12.5, fontWeight: 700,
+                                cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 6,
+                              }}>
+                                Edit
+                              </button>
+                            )}
+                          </div>
                         ) : l.content?.startsWith("__pdf__:") ? (
-                          <button type="button" onClick={() => setActiveDocumentLesson(l)} style={{
-                            background: `linear-gradient(135deg, ${B.navy}, ${B.navyL})`,
-                            color: B.white, border: "none", padding: "8px 16px", borderRadius: 10,
-                            fontSize: 12.5, fontWeight: 700, cursor: "pointer", display: "inline-flex",
-                            alignItems: "center", gap: 6,
-                          }}>
-                            <BookOpen size={12}/> Read
-                            <ChevronRight size={12}/>
-                          </button>
+                          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                            <button type="button" onClick={() => setActiveDocumentLesson(l)} style={{
+                              background: `linear-gradient(135deg, ${B.navy}, ${B.navyL})`,
+                              color: B.white, border: "none", padding: "8px 16px", borderRadius: 10,
+                              fontSize: 12.5, fontWeight: 700, cursor: "pointer", display: "inline-flex",
+                              alignItems: "center", gap: 6,
+                            }}>
+                              <BookOpen size={12}/> Read
+                              <ChevronRight size={12}/>
+                            </button>
+                            {isStaff && (
+                              <button type="button" onClick={() => setEditingLesson(l)} style={{
+                                background: "transparent", border: "1px solid rgba(0,0,0,0.25)", outline: "1px solid rgba(0,0,0,0.15)", color: B.navy,
+                                padding: "8px 16px", borderRadius: 10, fontSize: 12.5, fontWeight: 700,
+                                cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 6,
+                              }}>
+                                Edit
+                              </button>
+                            )}
+                          </div>
                         ) : (
-                          <Link href={`/lessons/${l.id}`} style={{
-                            background: `linear-gradient(135deg, ${B.navy}, ${B.navyL})`,
-                            color: B.white, textDecoration: "none",
-                            padding: "8px 16px", borderRadius: 10, fontSize: 12.5, fontWeight: 700,
-                            display: "inline-flex", alignItems: "center", gap: 6,
-                          }}>
-                            <BookOpen size={12}/> Read
-                            <ChevronRight size={12}/>
-                          </Link>
+                          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                            <Link href={`/lessons/${l.id}`} style={{
+                              background: `linear-gradient(135deg, ${B.navy}, ${B.navyL})`,
+                              color: B.white, textDecoration: "none",
+                              padding: "8px 16px", borderRadius: 10, fontSize: 12.5, fontWeight: 700,
+                              display: "inline-flex", alignItems: "center", gap: 6,
+                            }}>
+                              <BookOpen size={12}/> Read
+                              <ChevronRight size={12}/>
+                            </Link>
+                            {isStaff && (
+                              <button type="button" onClick={() => setEditingLesson(l)} style={{
+                                background: "transparent", border: "1px solid rgba(0,0,0,0.25)", outline: "1px solid rgba(0,0,0,0.15)", color: B.navy,
+                                padding: "8px 16px", borderRadius: 10, fontSize: 12.5, fontWeight: 700,
+                                cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 6,
+                              }}>
+                                Edit
+                              </button>
+                            )}
+                          </div>
                         )}
 
                       {isStaff && (
                         <button type="button" onClick={() => onDelete(l.id)} disabled={deleteLesson.isPending} style={{
-                          background: "transparent", border: `1px solid ${B.light}`, color: B.error,
+                          background: "transparent", border: "1px solid rgba(0,0,0,0.25)", outline: "1px solid rgba(0,0,0,0.15)", color: B.error,
                           padding: 8, borderRadius: 9, cursor: deleteLesson.isPending ? "wait" : "pointer", display: "flex",
                           opacity: deleteLesson.isPending ? 0.5 : 1,
                         }} title="Delete lesson">

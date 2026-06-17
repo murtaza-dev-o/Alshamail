@@ -6,6 +6,9 @@ import pinoHttp from "pino-http";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import crypto from "crypto";
+import fs from "fs";
+import path from "path";
+import { fileURLToPath } from "url";
 import router from "./routes";
 import { logger, sanitizeBody } from "./lib/logger";
 import { attachUser } from "./lib/auth";
@@ -92,15 +95,19 @@ app.use(cookieParser());
 app.use(express.json({ limit: "5mb" }));
 app.use(express.urlencoded({ extended: true }));
 
+const uploadsRoot = path.resolve(process.cwd(), "../uploads/videos");
+if (!fs.existsSync(uploadsRoot)) {
+  fs.mkdirSync(uploadsRoot, { recursive: true });
+}
+
+// Serve uploaded videos
+app.use("/uploads/videos", express.static(uploadsRoot));
+
 app.use(
   "/api",
   (req, res, next) => {
     if (req.method === "GET") {
-      if (req.path.startsWith("/auth")) {
-        res.set("Cache-Control", "no-store");
-      } else {
-        res.set("Cache-Control", "public, max-age=60");
-      }
+      res.set("Cache-Control", "no-store");
     }
     next();
   },
