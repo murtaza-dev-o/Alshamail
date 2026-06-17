@@ -1030,7 +1030,7 @@ export default function CourseDetail() {
                 </div>
               </div>
             ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <div style={{ display: activeDocumentLesson ? "none" : "flex", flexDirection: "column", gap: 8 }}>
                 {visible.map((l: any, i: number) => {
                   const done = completedSet.has(l.id) || l.completed;
                   const kind: LessonKind = l.kind === "reading" ? "reading" : "video";

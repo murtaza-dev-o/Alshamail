@@ -348,45 +348,49 @@ export default function LessonView() {
               </Card>
             )}
 
-            {/* Back to course */}
-<button
-              type="button"
-              onClick={() => nextVideoLesson && navigate(`/lessons/${nextVideoLesson.id}`)}
-              disabled={!nextVideoLesson}
-              style={{
-                display: "flex", alignItems: "center", gap: 8,
-                padding: "12px 16px", borderRadius: 14,
-                background: nextVideoLesson ? B.white : "rgba(255,255,255,.65)",
-                border: `1.5px solid ${nextVideoLesson ? "rgba(0,0,0,.18)" : "rgba(0,0,0,.08)"}`,
-                color: nextVideoLesson ? B.navy : B.muted,
-                fontSize: 13,
-                fontWeight: 700,
-                boxShadow: nextVideoLesson ? "0 2px 8px rgba(27,43,94,.05)" : "none",
-                cursor: nextVideoLesson ? "pointer" : "not-allowed",
-                opacity: nextVideoLesson ? 1 : 0.6,
-              }}
-            >
-              <Play size={14}/> {nextVideoLesson ? "Watch next lesson" : "No next video"}
-            </button>
-            <button
-              type="button"
-              onClick={() => prevVideoLesson && navigate(`/lessons/${prevVideoLesson.id}`)}
-              disabled={!prevVideoLesson}
-              style={{
-                display: "flex", alignItems: "center", gap: 8,
-                padding: "12px 16px", borderRadius: 14,
-                background: prevVideoLesson ? B.white : "rgba(255,255,255,.65)",
-                border: `1.5px solid ${prevVideoLesson ? "rgba(0,0,0,.18)" : "rgba(0,0,0,.08)"}`,
-                color: prevVideoLesson ? B.navy : B.muted,
-                fontSize: 13,
-                fontWeight: 700,
-                boxShadow: prevVideoLesson ? "0 2px 8px rgba(27,43,94,.05)" : "none",
-                cursor: prevVideoLesson ? "pointer" : "not-allowed",
-                opacity: prevVideoLesson ? 1 : 0.6,
-              }}
-            >
-              <ChevronLeft size={14}/> {prevVideoLesson ? "Watch previous lesson" : "No previous video"}
-            </button>
+            {/* Video lesson navigation */}
+            {!isReading && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => nextVideoLesson && navigate(`/lessons/${nextVideoLesson.id}`)}
+                  disabled={!nextVideoLesson}
+                  style={{
+                    display: "flex", alignItems: "center", gap: 8,
+                    padding: "12px 16px", borderRadius: 14,
+                    background: nextVideoLesson ? B.white : "rgba(255,255,255,.65)",
+                    border: `1.5px solid ${nextVideoLesson ? "rgba(0,0,0,.18)" : "rgba(0,0,0,.08)"}`,
+                    color: nextVideoLesson ? B.navy : B.muted,
+                    fontSize: 13,
+                    fontWeight: 700,
+                    boxShadow: nextVideoLesson ? "0 2px 8px rgba(27,43,94,.05)" : "none",
+                    cursor: nextVideoLesson ? "pointer" : "not-allowed",
+                    opacity: nextVideoLesson ? 1 : 0.6,
+                  }}
+                >
+                  <Play size={14}/> {nextVideoLesson ? "Watch next lesson" : "No next video"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => prevVideoLesson && navigate(`/lessons/${prevVideoLesson.id}`)}
+                  disabled={!prevVideoLesson}
+                  style={{
+                    display: "flex", alignItems: "center", gap: 8,
+                    padding: "12px 16px", borderRadius: 14,
+                    background: prevVideoLesson ? B.white : "rgba(255,255,255,.65)",
+                    border: `1.5px solid ${prevVideoLesson ? "rgba(0,0,0,.18)" : "rgba(0,0,0,.08)"}`,
+                    color: prevVideoLesson ? B.navy : B.muted,
+                    fontSize: 13,
+                    fontWeight: 700,
+                    boxShadow: prevVideoLesson ? "0 2px 8px rgba(27,43,94,.05)" : "none",
+                    cursor: prevVideoLesson ? "pointer" : "not-allowed",
+                    opacity: prevVideoLesson ? 1 : 0.6,
+                  }}
+                >
+                  <ChevronLeft size={14}/> {prevVideoLesson ? "Watch previous lesson" : "No previous video"}
+                </button>
+              </>
+            )}
           </div>
         </div>
       )}
